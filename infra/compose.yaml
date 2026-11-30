@@ -55,6 +55,9 @@ services:
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
       PLATFORM_HOME: ${PLATFORM_HOME:-off} # the platform home page instead of the first teacher's page
+      GAP_GPT_API_KEY: ${GAP_GPT_API_KEY} # AI homework drafts
+      GAP_GPT_BASE_URL: ${GAP_GPT_BASE_URL:-https://api.gapgpt.ir/v1}
+      GAP_GPT_MODEL: ${GAP_GPT_MODEL:-gemini-3.5-flash-lite}
     volumes:
       - uploads:/data/uploads # homework files (M8); the image creates it owned by `node`
     depends_on:

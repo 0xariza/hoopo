@@ -23,7 +23,8 @@ export async function POST(request: Request) {
           const next = await text.next();
           if (next.done) controller.close();
           else controller.enqueue(encoder.encode(next.value));
-        } catch {
+        } catch (error) {
+          console.error("homework draft failed", error);
           controller.error(new Error("ai_failed"));
         }
       },

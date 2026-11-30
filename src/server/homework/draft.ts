@@ -20,12 +20,10 @@ export type Complete = (system: string, user: string) => AsyncIterable<string>;
 const complete: Complete = async function* (system, user) {
   const client = new OpenAI({
     apiKey: process.env.GAP_GPT_API_KEY,
-    baseURL: process.env.GAP_GPT_BASE_URL ?? "https://api.gapgpt.app/v1",
+    baseURL: process.env.GAP_GPT_BASE_URL ?? "https://api.gapgpt.ir/v1",
   });
   const stream = await client.chat.completions.create({
-    model: process.env.GAP_GPT_MODEL ?? "gpt-6.1-sol",
-    // "low" is the lowest this model accepts ("none" is rejected).
-    reasoning_effort: "low",
+    model: process.env.GAP_GPT_MODEL ?? "gemini-3.5-flash-lite",
     stream: true,
     messages: [
       { role: "system", content: system },
