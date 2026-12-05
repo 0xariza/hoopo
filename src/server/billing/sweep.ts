@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { classes, enrollments } from "@/db/schema";
+import { classes, enrollments, teachers } from "@/db/schema";
 import { recentJalaliMonths, tehranDateKey } from "@/lib/format";
 import { addDays } from "@/lib/schedule";
 import { draftMonthly } from "./invoices";
@@ -9,10 +9,10 @@ import { listInvoiceRows } from "./reports";
 import { getSettings } from "./settings";
 
 /**
- * What would run on day 1 and every day after, done when the teacher opens Finance: drafts last
- * month's invoices for every private-class learner, then sends due reminders. Safe to repeat: a
- * month is drafted once and each reminder carries a key that is sent once. `shortcut`: nothing
- * runs while the teacher stays away; when a scheduler exists, call this from it.
+ * Drafts last month's invoices for every private-class learner, then sends due reminders. Runs
+ * daily from the host cron (`runBillingSweepForAll`) and again when the teacher opens Finance, so
+ * the page is fresh. Safe to repeat: a month is drafted once and each reminder carries a key that
+ * is sent once.
  */
 export async function runBillingSweep(teacherId: string, now = new Date()) {
   const period = recentJalaliMonths(now, 2)[0].key;
@@ -36,4 +36,19 @@ export async function runBillingSweep(teacherId: string, now = new Date()) {
       await notifyReminder(i.id, "overdue", String(week));
     }
   }
+}
+
+/** The daily job: the sweep for every teacher. One teacher's failure is logged; the rest still run. */
+export async function runBillingSweepForAll(now = new Date()) {
+  const all = await db.select({ id: teachers.id }).from(teachers);
+  let failed = 0;
+  for (const t of all) {
+    try {
+      await runBillingSweep(t.id, now);
+    } catch (error) {
+      failed++;
+      console.error("billing sweep failed", t.id, error);
+    }
+  }
+  return { teachers: all.length, failed };
 }
