@@ -6,12 +6,13 @@ import {
   inkNear,
   inLasso,
   inPolygon,
+  moveBy,
   transformAbout,
   visibleBox,
   withAttached,
   zoomAt,
 } from "../board/geometry";
-import { applyChange, changeOf, revertChange } from "../board/history";
+import { applyChange, changeOf, isEmpty, revertChange } from "../board/history";
 import { applyOps, boardMessage, diffItems, parseMessage, viewBox } from "../board/live";
 import { boardScene, emptyScene, learnerItem, lessonFrames, type BoardItem } from "../board/scene";
 
@@ -189,6 +190,21 @@ describe("undo and redo", () => {
     const now = [moved, mine];
     expect(revertChange(now, change)).toEqual([a, b, mine]);
     expect(applyChange([a, b, mine], change)).toEqual([moved, mine]);
+  });
+
+  it("takes back a frame move together with what moved on it", () => {
+    const frames = lessonFrames(["a", "b", "c", "d", "e"]);
+    const moved = frames.map((f, k) => (k === 0 ? { ...f, x: f.x + 50 } : f));
+    const change = {
+      ...changeOf([a], [moveBy(a, 50, 0)]),
+      frames: { before: frames, after: moved },
+    };
+    expect(isEmpty(change)).toBe(false);
+    expect(revertChange([moveBy(a, 50, 0)], change)).toEqual([a]);
+    expect(isEmpty({ ...changeOf([a], [a]), frames: { before: frames, after: frames } })).toBe(
+      false,
+    );
+    expect(isEmpty(changeOf([a], [a]))).toBe(true);
   });
 
   it("puts a deleted item back where it was", () => {

@@ -16,6 +16,7 @@ import {
   MousePointer2,
   MoveUpRight,
   Pen,
+  PencilLine,
   Plus,
   Redo2,
   Shapes,
@@ -68,6 +69,7 @@ import {
   SHAPES,
   type BoardItem,
   type Point,
+  type Frame,
   type Scene,
   type Shape,
 } from "@/lib/board/scene";
@@ -85,6 +87,9 @@ type Drag =
   | { mode: "lasso" }
   | { mode: "erase"; before: BoardItem[] }
   | { mode: "move"; ids: string[]; start: Point; before: BoardItem[]; loop0: Point[] | null }
+  /** A lesson frame dragged by its title (what sits on it comes along), or by its corner. */
+  | { mode: "frame"; k: number; start: Point; ids: string[]; before: BoardItem[] }
+  | { mode: "frameSize"; k: number; start: Point }
   | {
       mode: "scale" | "rotate";
       ids: string[];
@@ -161,6 +166,10 @@ export function Board({
   // The lasso loop stays drawn around what it picked and travels with it, as in note apps.
   const [loop, setLoop] = useState<Point[] | null>(null);
   const [working, setWorking] = useState<BoardItem[] | null>(null);
+  // Lesson frames: the one picked (by its title), the frames while one is dragged, the one renamed.
+  const [frameSel, setFrameSel] = useState<number | null>(null);
+  const [workingFrames, setWorkingFrames] = useState<Frame[] | null>(null);
+  const [renaming, setRenaming] = useState<number | null>(null);
   // A learner's additions show at once, until the teacher's board comes back with them.
   const [mine, setMine] = useState<BoardItem[]>([]);
   // A learner's own items, newest last (their undo), and the ones they took back.
@@ -183,6 +192,7 @@ export function Board({
   const shown = pending.length ? [...scene.items, ...pending] : scene.items;
   const items = working ?? (gone.length ? shown.filter((i) => !gone.includes(i.id)) : shown);
   const all = draft ? [...items, draft] : items;
+  const frames = workingFrames ?? scene.frames;
   const tools: Tool[] =
     access === "all"
       ? ["select", "lasso", "hand", "pen", "highlighter", "eraser"]
@@ -266,13 +276,19 @@ export function Board({
    * `next` is the board made from `base` (the items when a drag began). Only that change goes on
    * the board as it is now, so a learner's line that came in meanwhile stays.
    */
-  const commit = (next: BoardItem[], base: BoardItem[] = items) => {
+  const commit = (next: BoardItem[], base: BoardItem[] = items, nextFrames?: Frame[]) => {
     if (access === "all") {
-      const change = changeOf(base, next);
+      const change: Change = changeOf(base, next);
+      if (nextFrames && nextFrames !== scene.frames)
+        change.frames = { before: scene.frames, after: nextFrames };
       if (isEmpty(change)) return;
       setUndo((u) => [...u.slice(-49), change]);
       setRedo([]);
-      onChange?.({ ...scene, items: applyChange(scene.items, change) });
+      onChange?.({
+        ...scene,
+        frames: change.frames?.after ?? scene.frames,
+        items: applyChange(scene.items, change),
+      });
     } else if (access === "ink") {
       const added = next.filter((i) => !base.some((j) => j.id === i.id));
       added.forEach((i) => onAdd?.(i));
@@ -294,7 +310,12 @@ export function Board({
     setUndo(undo.slice(0, -1));
     setRedo([...redo, change]);
     setSel([]);
-    onChange?.({ ...scene, items: revertChange(scene.items, change) });
+    setFrameSel(null);
+    onChange?.({
+      ...scene,
+      frames: change.frames?.before ?? scene.frames,
+      items: revertChange(scene.items, change),
+    });
   };
   const doRedo = () => {
     const change = redo.at(-1);
@@ -302,7 +323,12 @@ export function Board({
     setRedo(redo.slice(0, -1));
     setUndo([...undo, change]);
     setSel([]);
-    onChange?.({ ...scene, items: applyChange(scene.items, change) });
+    setFrameSel(null);
+    onChange?.({
+      ...scene,
+      frames: change.frames?.after ?? scene.frames,
+      items: applyChange(scene.items, change),
+    });
   };
   const removeSel = () => {
     if (!sel.length) return;
@@ -316,8 +342,19 @@ export function Board({
     commit([...items, ...copies]);
     setSel(copies.map((c) => c.id));
   };
+  const renameFrame = (k: number, name: string) => {
+    setRenaming(null);
+    const clean = name.trim().slice(0, 60);
+    if (!clean || clean === scene.frames[k]?.name) return;
+    commit(
+      items,
+      items,
+      scene.frames.map((f, j) => (j === k ? { ...f, name: clean } : f)),
+    );
+  };
   const pickTool = (next: Tool) => {
     setTool(next);
+    setFrameSel(null);
     if (next !== "select") setSel([]);
     setLoop(null);
     setMenu(null);
@@ -394,6 +431,29 @@ export function Board({
     }
     const p = local(e),
       w = toWorld(p);
+    // A lesson frame: its title moves it (with what sits on it), its corner resizes it.
+    const frameEl = (e.target as Element).closest("[data-frame]");
+    if (frameEl && access === "all") {
+      const k = Number(frameEl.getAttribute("data-frame"));
+      const f = scene.frames[k];
+      if (!f) return;
+      setSel([]);
+      setLoop(null);
+      setFrameSel(k);
+      if (frameEl.hasAttribute("data-frame-size")) {
+        drag.current = { mode: "frameSize", k, start: w };
+      } else {
+        const on = items
+          .filter((i) => {
+            const [cx, cy] = centerOf(bbox(i));
+            return cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
+          })
+          .map((i) => i.id);
+        drag.current = { mode: "frame", k, start: w, ids: on, before: items };
+      }
+      return;
+    }
+    setFrameSel(null);
     const handle = (e.target as Element).closest("[data-h]")?.getAttribute("data-h");
     if (handle && access === "all") {
       const ids = withAttached(items, sel);
@@ -546,6 +606,17 @@ export function Board({
       setLasso((l) => (l ? [...l, w] : l));
     } else if (d.mode === "erase") {
       erase(working ?? d.before, w);
+    } else if (d.mode === "frame" || d.mode === "frameSize") {
+      const dx = w[0] - d.start[0],
+        dy = w[1] - d.start[1];
+      const f = scene.frames[d.k];
+      const moved =
+        d.mode === "frame"
+          ? { ...f, x: f.x + dx, y: f.y + dy }
+          : { ...f, w: Math.max(300, f.w + dx), h: Math.max(200, f.h + dy) };
+      setWorkingFrames(scene.frames.map((g, j) => (j === d.k ? moved : g)));
+      if (d.mode === "frame")
+        setWorking(d.before.map((i) => (d.ids.includes(i.id) ? moveBy(i, dx, dy) : i)));
     } else if (d.mode === "move") {
       const dx = w[0] - d.start[0],
         dy = w[1] - d.start[1];
@@ -583,6 +654,16 @@ export function Board({
       // The lasso stays the tool: drag inside the loop to move, tap outside for a new loop.
       setLoop(picked.length ? poly : null);
       if (picked.length) say(t("hint"));
+    } else if (d.mode === "frame" || d.mode === "frameSize") {
+      const nextFrames = workingFrames;
+      setWorkingFrames(null);
+      setWorking(null);
+      if (nextFrames)
+        commit(
+          d.mode === "frame" ? (working ?? d.before) : items,
+          d.mode === "frame" ? d.before : items,
+          nextFrames,
+        );
     } else if (d.mode !== "pan" && d.mode !== "pinch" && d.mode !== "draw" && working) {
       setWorking(null);
       commit(working, d.before);
@@ -627,10 +708,10 @@ export function Board({
   const addFrame = () => {
     const centreY = toWorld([size.width / 2, size.height / 2])[1];
     const spot = freeSpot(items, scene.frames, 1000, 640, centreY);
-    onChange?.({
-      ...scene,
-      frames: [...scene.frames, { name: t("frameN", { n: scene.frames.length + 1 }), ...spot }],
-    });
+    commit(items, items, [
+      ...scene.frames,
+      { name: t("frameN", { n: scene.frames.length + 1 }), ...spot },
+    ]);
     goTo(spot);
     setMenu(null);
   };
@@ -688,6 +769,10 @@ export function Board({
       onPointerCancel={onPointerUp}
       onDoubleClick={(e) => {
         // Pointer capture makes the board itself the target: look at what is under the pointer.
+        const under = document.elementFromPoint(e.clientX, e.clientY);
+        const frameTitle = under?.closest("[data-frame]:not([data-frame-size])");
+        if (frameTitle && access === "all")
+          return setRenaming(Number(frameTitle.getAttribute("data-frame")));
         // The selection box sits over a selected note: a double-click there opens that note.
         const target = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
         const id =
@@ -703,19 +788,65 @@ export function Board({
         className={`absolute origin-top-left ${animate ? "transition-transform duration-500 ease-out motion-reduce:transition-none" : ""}`}
         style={{ left: 0, top: 0, transform: `translate(${cam.x}px,${cam.y}px) scale(${z})` }}
       >
-        {scene.frames.map((f, k) => (
+        {/* Frame bodies first, so no frame hides another's title or corner. */}
+        {frames.map((f, k) => (
+          <div
+            key={k}
+            className={`absolute rounded-[22px] border-2 bg-white ${frameSel === k ? "border-teal" : "border-hairline"}`}
+            style={{ left: f.x, top: f.y, width: f.w, height: f.h }}
+          />
+        ))}
+        {frames.map((f, k) => (
           <div key={k}>
-            <div
-              className="absolute font-sans font-bold whitespace-nowrap text-navy"
-              style={{ left: f.x, top: f.y - 72, fontSize: 40 }}
-              dir="auto"
-            >
-              {k + 1} · {f.name}
-            </div>
-            <div
-              className="absolute rounded-[22px] border-2 border-hairline bg-white"
-              style={{ left: f.x, top: f.y, width: f.w, height: f.h }}
-            />
+            {renaming === k ? (
+              <input
+                data-ui
+                autoFocus
+                defaultValue={f.name}
+                maxLength={60}
+                aria-label={t("frameName")}
+                onFocus={(e) => e.currentTarget.select()}
+                onBlur={(e) => renameFrame(k, e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                  if (e.key === "Escape") setRenaming(null);
+                }}
+                className="absolute rounded-lg border-teal bg-white px-2 font-sans font-bold text-navy outline-none"
+                style={{
+                  left: f.x,
+                  top: f.y - 80,
+                  fontSize: 40,
+                  width: Math.max(400, f.w * 0.6),
+                  borderWidth: 3,
+                }}
+                dir="auto"
+              />
+            ) : (
+              <div
+                data-frame={k}
+                title={access === "all" ? t("frameHint") : undefined}
+                className={`absolute rounded-lg px-2 font-sans font-bold whitespace-nowrap text-navy ${access === "all" ? "cursor-move hover:bg-teal-soft" : ""} ${frameSel === k ? "bg-teal-soft" : ""}`}
+                style={{ left: f.x - 8, top: f.y - 76, fontSize: 40 }}
+                dir="auto"
+              >
+                {k + 1} · {f.name}
+              </div>
+            )}
+            {frameSel === k && access === "all" && (
+              <div
+                data-frame={k}
+                data-frame-size
+                title={t("frameResize")}
+                className="absolute cursor-nwse-resize rounded-md border-teal bg-white"
+                style={{
+                  left: f.x + f.w - 14 / z,
+                  top: f.y + f.h - 14 / z,
+                  width: 28 / z,
+                  height: 28 / z,
+                  borderWidth: 3 / z,
+                }}
+              />
+            )}
           </div>
         ))}
         {all.map((i) =>
@@ -1071,6 +1202,26 @@ export function Board({
           {t("fit")}
         </button>
       </div>
+
+      {access === "all" && frameSel !== null && frames[frameSel] && renaming === null && (
+        <div
+          data-ui
+          className="absolute z-10 flex items-center gap-1 rounded-[14px] bg-navy p-1 text-sm text-white shadow-[0_8px_24px_rgba(27,37,64,.3)]"
+          style={{
+            left: frames[frameSel].x * z + cam.x,
+            top: Math.max(64, (frames[frameSel].y - 76) * z + cam.y - 56),
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setRenaming(frameSel)}
+            className="flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10"
+          >
+            <PencilLine aria-hidden size={16} />
+            {t("rename")}
+          </button>
+        </div>
+      )}
 
       {box && (
         <div

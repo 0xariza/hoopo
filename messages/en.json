@@ -2744,6 +2744,10 @@
     },
     "zoomValue": "{value, number, percent}",
     "retry": "Try again",
-    "undoMine": "Undo my last mark"
+    "undoMine": "Undo my last mark",
+    "rename": "Rename",
+    "frameName": "Frame name",
+    "frameHint": "Drag to move the frame · double-click to rename",
+    "frameResize": "Drag to resize the frame"
   }
 }

@@ -1,4 +1,4 @@
-import type { BoardItem } from "./scene";
+import type { BoardItem, Frame } from "./scene";
 
 type Entry = { item: BoardItem; at: number };
 
@@ -7,7 +7,12 @@ type Entry = { item: BoardItem; at: number };
  * versions of what was changed or added, each with its place in the list. Undo and redo swap
  * only these items, so what others added since (a learner's ink) stays.
  */
-export type Change = { before: Entry[]; after: Entry[] };
+export type Change = {
+  before: Entry[];
+  after: Entry[];
+  /** The lesson frames before and after, when the change moved, resized or renamed them. */
+  frames?: { before: Frame[]; after: Frame[] };
+};
 
 export function changeOf(prev: BoardItem[], next: BoardItem[]): Change {
   const prevById = new Map(prev.map((i) => [i.id, i]));
@@ -18,7 +23,7 @@ export function changeOf(prev: BoardItem[], next: BoardItem[]): Change {
   };
 }
 
-export const isEmpty = (c: Change) => !c.before.length && !c.after.length;
+export const isEmpty = (c: Change) => !c.before.length && !c.after.length && !c.frames;
 
 /** Puts the `to` side in place of the `from` side, on top of the items as they are now. */
 function swap(items: BoardItem[], from: Entry[], to: Entry[]) {
