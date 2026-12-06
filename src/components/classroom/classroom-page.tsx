@@ -10,6 +10,7 @@ import {
   teacherJoinLevelCheckAction,
 } from "@/server/live/actions";
 import { teacherLevelCheck, visitorLevelCheck } from "@/server/live/level-check";
+import { sessionScene } from "@/server/boards/board";
 import { roomFor } from "@/server/live/room";
 import { Classroom } from "./classroom";
 import { ClosedRoom } from "./closed-room";
@@ -55,6 +56,10 @@ export async function ClassroomPage({ user, sessionId }: { user: SessionUser; se
         backHref: teacher ? `/admin/classes/${room.classId}` : "/app",
         backLabel: teacher ? t("backClass") : t("backHome"),
         moderation: true,
+        board: {
+          teacherIdentity: room.teacherUserId,
+          scene: teacher ? await sessionScene(room.sessionId) : null,
+        },
       }}
     />
   );

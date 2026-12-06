@@ -15,6 +15,7 @@ const info = (role: RoomInfo["role"]): RoomInfo => ({
   classId: "c1",
   room: "s_s1",
   role,
+  teacherUserId: "u1",
   name: role === "teacher" ? "Mona" : "سارا",
   nameFa: "صبح A2",
   nameEn: null,

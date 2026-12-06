@@ -1,4 +1,5 @@
 import type { Visitor } from "@/server/live/level-check";
+import type { Scene } from "@/lib/board/scene";
 import type { RoomRole } from "@/server/live/room";
 
 /** What the classroom pages hand the client: one session's room, already allowed. */
@@ -18,6 +19,8 @@ export type ClassroomInfo = {
   moderation: boolean;
   /** Mona's side of a level check: who she is talking to, in place of the people list. */
   visitor?: Visitor;
+  /** A class session's board (none in a level check): who holds it, and for the teacher, its last save. */
+  board?: { teacherIdentity: string; scene: Scene | null };
 };
 
 /** What the person chose on the pre-join screen. */

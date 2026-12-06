@@ -40,6 +40,7 @@ import {
   PictureInPicture2,
   Pin,
   PanelRight,
+  Presentation,
   PinOff,
   Signal,
   SmilePlus,
@@ -70,6 +71,7 @@ import { FloatWindow, floatSupported, useFloatWindow } from "./float-window";
 import { ChatPanel, ConfirmDialog, PeoplePanel, VisitorPanel } from "./panels";
 import { ReactionStream, ReactionTray, useReactions } from "./reactions";
 import { FloatingSelf } from "./self-view";
+import { useClassBoard } from "./live-board";
 import { ShareView } from "./share-view";
 import { Tile, isTeacher, nameOf, type TileAction } from "./tile";
 import type { ClassroomInfo } from "./types";
@@ -97,6 +99,7 @@ export function Room({
   onLeave: () => void;
 }) {
   const t = useTranslations("Classroom");
+  const tb = useTranslations("Board");
   const locale = useLocale() as Locale;
   const room = useRoomContext();
   const narrow = useNarrow();
@@ -122,6 +125,7 @@ export function Room({
   // Chat messages from others after this moment count as unread while the chat is closed.
   const [seenAt, setSeenAt] = useState(() => Date.now());
   const teacher = info.role === "teacher";
+  const board = useClassBoard(info);
   useWakeLock();
   const [grid, gridSize] = useBoxSize<HTMLUListElement>();
   useAudioOnly(room, audioOnly);
@@ -279,9 +283,12 @@ export function Room({
   const keyOf = (tr: TrackReferenceOrPlaceholder) => `${tr.participant.identity}-${tr.source}`;
   const pinnedTrack = pinned ? tracks.find((tr) => keyOf(tr) === pinned) : undefined;
   const speaker = others.find((tr) => tr.participant.identity === speakerId);
-  const spotlight = pinnedTrack ?? share ?? (narrow || view === "speaker" ? speaker : undefined);
+  // The class board, when the teacher opens it, takes the big spot from everything else.
+  const spotlight = board.open
+    ? undefined
+    : (pinnedTrack ?? share ?? (narrow || view === "speaker" ? speaker : undefined));
   // While you present, the big spot holds the "you're presenting" card (see PresentingCard).
-  const big = !!spotlight || presenting;
+  const big = !!spotlight || presenting || board.open;
   const selfMode = selfPick !== "auto" ? selfPick : big && !narrow ? "grid" : "float";
   const pinAction = (tr: TrackReferenceOrPlaceholder): TileAction =>
     pinned === keyOf(tr)
@@ -369,7 +376,9 @@ export function Room({
   const stage = narrow ? (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5">
       <div className="relative min-h-0 flex-1">
-        {spotlight ? (
+        {board.open ? (
+          board.element
+        ) : spotlight ? (
           tile(spotlight)
         ) : presenting ? (
           presentingCard
@@ -403,7 +412,9 @@ export function Room({
       className={`flex min-h-0 min-w-0 flex-[999_1_640px] gap-3 ${big ? "rtl:flex-row-reverse" : "flex-col"}`}
     >
       <div className="relative min-h-0 min-w-0 flex-1">
-        {spotlight ? (
+        {board.open ? (
+          board.element
+        ) : spotlight ? (
           tile(spotlight)
         ) : presenting ? (
           presentingCard
@@ -605,6 +616,15 @@ export function Room({
             onExitAudioOnly={audioOnly ? goVideo : undefined}
           />
           {teacher && !narrow && <MediaButton source={Track.Source.ScreenShare} />}
+          {teacher && board.available && (
+            <ControlButton
+              icon={Presentation}
+              label={tb("live.open")}
+              action={board.open ? tb("live.close") : tb("live.openLabel")}
+              pressed={board.open}
+              onClick={board.toggle}
+            />
+          )}
           {reactButton}
           {!teacher && handButton}
           {narrow && (teacher ? peopleButton : chatButton)}

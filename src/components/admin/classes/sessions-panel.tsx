@@ -187,6 +187,14 @@ export function SessionsPanel({
                   : t("detail.afterClass")}
               </Link>
             )}
+            {s.phase !== "cancelled" && (
+              <Link
+                href={`/admin/board/${s.id}`}
+                className={buttonClass("ghost", "min-h-10 px-4 text-sm")}
+              >
+                {t("detail.board")}
+              </Link>
+            )}
             {s.phase === "upcoming" && (
               <button
                 type="button"

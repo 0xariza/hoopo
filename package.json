@@ -37,6 +37,7 @@
     "next": "16.4.1",
     "next-intl": "4.14.9",
     "openai": "^7.52.0",
+    "pdfjs-dist": "^6.5.438",
     "postgres": "3.4.9",
     "react": "19.3.0",
     "react-day-picker": "9.14.0",

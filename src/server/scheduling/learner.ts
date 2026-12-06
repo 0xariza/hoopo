@@ -1,6 +1,13 @@
 import { and, asc, eq, gte, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { classes, enrollments, sessionParticipants, sessions, students } from "@/db/schema";
+import {
+  classes,
+  enrollments,
+  sessionBoards,
+  sessionParticipants,
+  sessions,
+  students,
+} from "@/db/schema";
 import { fromTehranTime, tehranDateKey } from "@/lib/format";
 import { addDays } from "@/lib/schedule";
 import type { CefrLevel } from "../classes/classes";
@@ -29,6 +36,8 @@ export type LearnerSession = {
   movedFrom: Date | null;
   /** What the teacher logged for a held session. */
   topics: string | null;
+  /** The session has a class board (learners may look at it once the class is over). */
+  hasBoard: boolean;
 };
 
 /**
@@ -65,6 +74,7 @@ export async function learnerSchedule(
       topics: sql<
         string | null
       >`case when ${sessions.afterClassSentAt} is not null then ${sessions.topics} end`,
+      hasBoard: sql<boolean>`exists (select 1 from ${sessionBoards} b where b.session_id = ${sessions.id})`,
     })
     .from(sessions)
     .innerJoin(classes, eq(classes.id, sessions.classId))

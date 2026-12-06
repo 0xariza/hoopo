@@ -45,6 +45,8 @@ export type RoomInfo = {
   endsAt: Date;
   /** When the room shuts for this person (the token expires then). */
   closesAt: Date;
+  /** The teacher's identity in the room (their user id). */
+  teacherUserId: string;
 };
 
 export const roomName = (sessionId: string) => `s_${sessionId}`;
@@ -111,33 +113,8 @@ export async function roomFor(
 
   let name = user.displayName;
   if (role === "student") {
-    const [learner] = await db
-      .select({ id: students.id, fullNameFa: students.fullNameFa })
-      .from(students)
-      .where(eq(students.userId, user.id));
-    const [place] = !learner
-      ? []
-      : s.kind === "class"
-        ? await db
-            .select({ id: enrollments.id })
-            .from(enrollments)
-            .where(
-              and(
-                eq(enrollments.classId, s.classId),
-                eq(enrollments.studentId, learner.id),
-                eq(enrollments.status, "active"),
-              ),
-            )
-        : await db
-            .select({ id: sessionParticipants.studentId })
-            .from(sessionParticipants)
-            .where(
-              and(
-                eq(sessionParticipants.sessionId, sessionId),
-                eq(sessionParticipants.studentId, learner.id),
-              ),
-            );
-    if (!learner || !place) return { ok: false, error: "notFound" };
+    const learner = await learnerPlace(user.id, { id: sessionId, ...s });
+    if (!learner) return { ok: false, error: "notFound" };
     name = firstName(learner.fullNameFa);
 
     const [removed] = await db
@@ -166,8 +143,46 @@ export async function roomFor(
       startsAt: s.startsAt,
       endsAt: s.endsAt,
       closesAt: roomWindow(role, s).closesAt,
+      teacherUserId: s.teacherUserId,
     },
   };
+}
+
+/**
+ * The learner, if this user has a place in the session: an active place in the class (regular
+ * sessions) or an invitation (make-ups).
+ */
+export async function learnerPlace(
+  userId: string,
+  s: { id: string; kind: "class" | "makeup"; classId: string },
+) {
+  const [learner] = await db
+    .select({ id: students.id, fullNameFa: students.fullNameFa })
+    .from(students)
+    .where(eq(students.userId, userId));
+  if (!learner) return null;
+  const [place] =
+    s.kind === "class"
+      ? await db
+          .select({ id: enrollments.id })
+          .from(enrollments)
+          .where(
+            and(
+              eq(enrollments.classId, s.classId),
+              eq(enrollments.studentId, learner.id),
+              eq(enrollments.status, "active"),
+            ),
+          )
+      : await db
+          .select({ id: sessionParticipants.studentId })
+          .from(sessionParticipants)
+          .where(
+            and(
+              eq(sessionParticipants.sessionId, s.id),
+              eq(sessionParticipants.studentId, learner.id),
+            ),
+          );
+  return place ? learner : null;
 }
 
 /** Where a class's share link (`/j/<classId>`) goes: its current or next regular session. */

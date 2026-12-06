@@ -1,3 +1,4 @@
+name: molingo # pinned so the dev volumes keep their names whatever the folder is called
 # Local development services. The app itself runs on the host with `pnpm dev`.
 # If Docker Hub is unreachable, load these images from tarballs (`docker load`) or a domestic mirror.
 services:
