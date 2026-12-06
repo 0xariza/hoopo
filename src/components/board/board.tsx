@@ -75,6 +75,13 @@ import {
   type Scene,
   type Shape,
 } from "@/lib/board/scene";
+import {
+  ERASER_CURSOR,
+  HIGHLIGHTER_CURSOR,
+  LASSO_CURSOR,
+  STICKY_CURSOR,
+  penCursor,
+} from "./cursors";
 import { PdfDialog } from "./pdf-dialog";
 
 type Tool =
@@ -842,13 +849,21 @@ export function Board({
       ? "grab"
       : tool === "select"
         ? "default"
-        : tool === "eraser"
-          ? "cell"
-          : tool === "laser"
-            ? "none"
-            : tool === "text"
-              ? "text"
-              : "crosshair";
+        : tool === "pen"
+          ? penCursor(color)
+          : tool === "highlighter"
+            ? HIGHLIGHTER_CURSOR
+            : tool === "eraser"
+              ? ERASER_CURSOR
+              : tool === "lasso"
+                ? LASSO_CURSOR
+                : tool === "sticky"
+                  ? STICKY_CURSOR
+                  : tool === "text"
+                    ? "text"
+                    : tool === "laser"
+                      ? "none"
+                      : "crosshair";
 
   return (
     <div
