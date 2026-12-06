@@ -57,6 +57,9 @@ export const viewBox = z.object({
   h: z.number().finite().positive(),
 });
 
+/** The teacher's laser trail (world points, newest last); empty when it has faded. */
+export const laserTrail = z.array(z.tuple([z.number().finite(), z.number().finite()])).max(60);
+
 /** The message, or null when it isn't JSON of that shape. */
 export function parseMessage<T>(schema: z.ZodType<T>, text: string): T | null {
   try {

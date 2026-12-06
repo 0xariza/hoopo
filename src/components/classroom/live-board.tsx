@@ -15,16 +15,24 @@ import {
   applyOps,
   boardMessage,
   diffItems,
+  laserTrail,
   parseMessage,
   viewBox,
   type BoardMessage,
 } from "@/lib/board/live";
-import { emptyScene, lessonFrames, type BoardItem, type Scene } from "@/lib/board/scene";
+import {
+  emptyScene,
+  lessonFrames,
+  type BoardItem,
+  type Point,
+  type Scene,
+} from "@/lib/board/scene";
 import { nameOf } from "./tile";
 import type { ClassroomInfo } from "./types";
 
 const TOPIC = "board";
 const VIEW_TOPIC = "board-view";
+const LASER_TOPIC = "board-laser";
 const MAX_ITEMS = 4000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -139,6 +147,27 @@ export function useClassBoard(info: ClassroomInfo) {
     send({ t: "hello" }, [tid]);
   }, [teacherSide, open, tid, send]);
 
+  // The laser goes over the fast, lossy channel: a lost frame only makes it jump a little.
+  const [laser, setLaser] = useState<Point[] | null>(null);
+  const laserOff = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const { send: sendLaserRaw } = useDataChannel(LASER_TOPIC, (msg) => {
+    if (teacherSide || msg.from?.identity !== tid) return;
+    const pts = parseMessage(laserTrail, decoder.decode(msg.payload));
+    if (!pts) return;
+    setLaser(pts.length ? pts : null);
+    // If the last (empty) trail never arrives, it still goes away.
+    clearTimeout(laserOff.current);
+    laserOff.current = setTimeout(() => setLaser(null), 1500);
+  });
+  useEffect(() => () => clearTimeout(laserOff.current), []);
+  const sendLaser = useCallback(
+    (pts: Point[]) => {
+      if (latest.current.open)
+        sendLaserRaw(encoder.encode(JSON.stringify(pts)), { reliable: false }).catch(() => {});
+    },
+    [sendLaserRaw],
+  );
+
   const lastView = useRef<Box | null>(null);
   const { send: sendView } = useDataChannel(VIEW_TOPIC, (msg) => {
     if (teacherSide || msg.from?.identity !== tid) return;
@@ -191,6 +220,7 @@ export function useClassBoard(info: ClassroomInfo) {
         onChange={apply}
         upload={boardUploader(info.sessionId)}
         onView={shareView}
+        onLaser={sendLaser}
         className="size-full rounded-[20px]"
       >
         <Switch label={t("live.follow")} on={follow} onClick={() => setAttr("follow", !follow)} />
@@ -220,6 +250,7 @@ export function useClassBoard(info: ClassroomInfo) {
           if (tid) send({ t: "del", id }, [tid]);
         }}
         follow={follow ? view : null}
+        laser={laser}
         className="size-full rounded-[20px]"
       >
         {(follow || write) && (

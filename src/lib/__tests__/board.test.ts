@@ -15,7 +15,14 @@ import {
   zoomAt,
 } from "../board/geometry";
 import { applyChange, changeOf, isEmpty, revertChange } from "../board/history";
-import { applyOps, boardMessage, diffItems, parseMessage, viewBox } from "../board/live";
+import {
+  applyOps,
+  boardMessage,
+  diffItems,
+  laserTrail,
+  parseMessage,
+  viewBox,
+} from "../board/live";
 import { boardScene, emptyScene, learnerItem, lessonFrames, type BoardItem } from "../board/scene";
 
 const near = (a: number, b: number) => expect(a).toBeCloseTo(b, 6);
@@ -138,6 +145,16 @@ describe("board messages", () => {
     expect(
       parseMessage(boardMessage, JSON.stringify({ t: "add", item: line("x", [0, 0], [1, 1]) })),
     ).toMatchObject({ t: "add" });
+  });
+
+  it("reads the teacher's laser trail, and drops a broken one", () => {
+    expect(parseMessage(laserTrail, "[[1,2],[3,4]]")).toEqual([
+      [1, 2],
+      [3, 4],
+    ]);
+    expect(parseMessage(laserTrail, "[]")).toEqual([]);
+    expect(parseMessage(laserTrail, '[[1,"x"]]')).toBeNull();
+    expect(parseMessage(laserTrail, JSON.stringify(Array(61).fill([0, 0])))).toBeNull();
   });
 
   it("drops anything else", () => {

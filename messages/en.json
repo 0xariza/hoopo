@@ -2659,7 +2659,8 @@
       "text": "Text (T)",
       "add": "Add a book page or picture",
       "image": "Photo or image…",
-      "pdf": "Pages from a PDF…"
+      "pdf": "Pages from a PDF…",
+      "laser": "Laser pointer (K)"
     },
     "ink": "{color} ink",
     "colors": {

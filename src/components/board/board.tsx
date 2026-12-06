@@ -25,6 +25,7 @@ import {
   Trash2,
   Type,
   Undo2,
+  Wand,
   type LucideIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -77,7 +78,16 @@ import {
 import { PdfDialog } from "./pdf-dialog";
 
 type Tool =
-  "select" | "lasso" | "hand" | "pen" | "highlighter" | "eraser" | Shape | "sticky" | "text";
+  | "select"
+  | "lasso"
+  | "hand"
+  | "pen"
+  | "highlighter"
+  | "eraser"
+  | "laser"
+  | Shape
+  | "sticky"
+  | "text";
 /** all: the teacher; ink: a learner allowed to write (adds only); none: look only. */
 export type BoardAccess = "all" | "ink" | "none";
 
@@ -85,6 +95,7 @@ type Drag =
   | { mode: "pan"; start: Point; cam0: Camera }
   | { mode: "pinch"; d0: number; mid0: Point; cam0: Camera }
   | { mode: "draw" }
+  | { mode: "laser" }
   | { mode: "lasso" }
   | { mode: "erase"; before: BoardItem[] }
   | { mode: "move"; ids: string[]; start: Point; before: BoardItem[]; loop0: Point[] | null }
@@ -114,9 +125,13 @@ const KEYS: Record<string, Tool> = {
   h: "hand",
   p: "pen",
   e: "eraser",
+  k: "laser",
   t: "text",
 };
 const newId = () => crypto.randomUUID();
+/** How long a laser point glows, and how often the trail goes out to the class. */
+const LASER_MS = 700;
+const LASER_SEND_MS = 66;
 const isInk = (t: Tool) => t === "pen" || (SHAPES as readonly string[]).includes(t);
 
 /**
@@ -133,6 +148,8 @@ export function Board({
   upload,
   follow,
   onView,
+  onLaser,
+  laser,
   children,
   className = "",
 }: {
@@ -150,6 +167,10 @@ export function Board({
   follow?: Box | null;
   /** The world box in view, as it changes (the teacher, for followers). */
   onView?: (box: Box) => void;
+  /** The teacher's laser trail as it changes (empty when it fades), never saved. */
+  onLaser?: (trail: Point[]) => void;
+  /** The teacher's laser trail, shown to learners. */
+  laser?: Point[] | null;
   /** More controls for the top bar. */
   children?: ReactNode;
   className?: string;
@@ -187,6 +208,29 @@ export function Board({
   const [notice, setNotice] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, Point>());
+  // The laser: recent points with their time; they fade and are never part of the board.
+  const trail = useRef<{ p: Point; t: number }[]>([]);
+  const [glow, setGlow] = useState<Point[]>([]);
+  const laserSent = useRef(0);
+  const laserFrame = useRef(0);
+  const pointLaser = (w: Point) => {
+    trail.current.push({ p: w, t: performance.now() });
+    if (laserFrame.current) return;
+    const tick = () => {
+      const now = performance.now();
+      trail.current = trail.current.filter((q) => now - q.t < LASER_MS);
+      const pts = trail.current.map((q) => q.p);
+      setGlow(pts);
+      if (onLaser && (now - laserSent.current >= LASER_SEND_MS || !pts.length)) {
+        laserSent.current = now;
+        // Whole world units are plenty, and keep the message small.
+        onLaser(pts.slice(-30).map((q): Point => [Math.round(q[0]), Math.round(q[1])]));
+      }
+      laserFrame.current = pts.length ? requestAnimationFrame(tick) : 0;
+    };
+    laserFrame.current = requestAnimationFrame(tick);
+  };
+  useEffect(() => () => cancelAnimationFrame(laserFrame.current), []);
 
   const known = new Set(scene.items.map((i) => i.id));
   const pending = mine.filter((i) => !known.has(i.id));
@@ -196,7 +240,7 @@ export function Board({
   const frames = workingFrames ?? scene.frames;
   const tools: Tool[] =
     access === "all"
-      ? ["select", "lasso", "hand", "pen", "highlighter", "eraser"]
+      ? ["select", "lasso", "hand", "pen", "highlighter", "eraser", "laser"]
       : access === "ink"
         ? ["hand", "pen", "highlighter", "eraser"]
         : [];
@@ -512,6 +556,11 @@ export function Board({
       };
       return;
     }
+    if (tool === "laser") {
+      drag.current = { mode: "laser" };
+      pointLaser(w);
+      return;
+    }
     if (tool === "eraser") {
       drag.current = { mode: "erase", before: items };
       erase(items, w, items);
@@ -597,6 +646,11 @@ export function Board({
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, local(e));
     const d = drag.current;
+    // A mouse shows the laser without pressing; a finger or pen draws it while pressed.
+    if (tool === "laser" && (d?.mode === "laser" || (!d && e.pointerType === "mouse"))) {
+      pointLaser(toWorld(local(e)));
+      return;
+    }
     if (!d) return;
     const p = local(e),
       w = toWorld(p);
@@ -640,7 +694,7 @@ export function Board({
         dy = w[1] - d.start[1];
       setWorking(d.before.map((i) => (d.ids.includes(i.id) ? moveBy(i, dx, dy) : i)));
       if (d.loop0) setLoop(d.loop0.map((q): Point => [q[0] + dx, q[1] + dy]));
-    } else {
+    } else if (d.mode === "scale" || d.mode === "rotate") {
       let k = 1,
         rad = 0;
       if (d.mode === "scale") k = Math.max(0.1, Math.hypot(w[0] - d.c[0], w[1] - d.c[1]) / d.r0);
@@ -682,7 +736,13 @@ export function Board({
           d.mode === "frame" ? d.before : items,
           nextFrames,
         );
-    } else if (d.mode !== "pan" && d.mode !== "pinch" && d.mode !== "draw" && working) {
+    } else if (
+      d.mode !== "pan" &&
+      d.mode !== "pinch" &&
+      d.mode !== "draw" &&
+      d.mode !== "laser" &&
+      working
+    ) {
       setWorking(null);
       commit(working, d.before);
     }
@@ -915,6 +975,31 @@ export function Board({
               strokeWidth={2 / z}
               strokeDasharray={`${8 / z} ${6 / z}`}
             />
+          )}
+          {[glow, laser ?? []].map((pts, k) =>
+            pts.length ? (
+              <g key={k}>
+                {pts.length > 1 && (
+                  <path
+                    d={`M${pts.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join(" L ")}`}
+                    fill="none"
+                    stroke="#ff2d2d"
+                    strokeOpacity={0.55}
+                    strokeWidth={7 / z}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ filter: "drop-shadow(0 0 4px #ff2d2d)" }}
+                  />
+                )}
+                <circle
+                  cx={pts.at(-1)![0]}
+                  cy={pts.at(-1)![1]}
+                  r={7 / z}
+                  fill="#ff2d2d"
+                  style={{ filter: "drop-shadow(0 0 6px #ff2d2d)" }}
+                />
+              </g>
+            ) : null,
           )}
           {lasso && lasso.length > 1 && (
             <path
@@ -1302,6 +1387,7 @@ const TOOL_ICONS: Record<Tool, LucideIcon> = {
   pen: Pen,
   highlighter: Highlighter,
   eraser: Eraser,
+  laser: Wand,
   line: Minus,
   arrow: MoveUpRight,
   rect: Square,
