@@ -170,6 +170,8 @@ export function Board({
   const [undo, setUndo] = useState<Change[]>([]);
   const [redo, setRedo] = useState<Change[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
+  // A note just made: its placeholder text is selected, so typing replaces it.
+  const [fresh, setFresh] = useState<string | null>(null);
   const [menu, setMenu] = useState<"shapes" | "add" | "plan" | null>(null);
   const [pdf, setPdf] = useState<File | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -364,8 +366,12 @@ export function Board({
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if ((e.target as Element).closest("[data-ui]") || e.button === 2) return;
+    // Inside the note being typed in: leave the press to the text (caret, selecting words).
+    const note = (e.target as Element).closest("[data-note]")?.getAttribute("data-id");
+    if (editing && note === editing) return;
     if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable)
       document.activeElement.blur();
+    if (editing) setEditing(null);
     setMenu(null);
     pointers.current.set(e.pointerId, local(e));
     try {
@@ -500,6 +506,7 @@ export function Board({
         setTool("select");
         setSel([id]);
         setEditing(id);
+        setFresh(id);
       }
     }
   };
@@ -680,8 +687,14 @@ export function Board({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       onDoubleClick={(e) => {
-        const id = (e.target as Element).closest("[data-note]")?.getAttribute("data-id");
-        if (id && access === "all") setEditing(id);
+        // Pointer capture makes the board itself the target: look at what is under the pointer.
+        // The selection box sits over a selected note: a double-click there opens that note.
+        const target = document.elementFromPoint(e.clientX, e.clientY) ?? (e.target as Element);
+        const id =
+          target.closest("[data-note]")?.getAttribute("data-id") ??
+          (target.closest("[data-h]") && sel.length === 1 ? sel[0] : null);
+        if (id && access === "all" && items.some((i) => i.id === id && i.kind === "note"))
+          setEditing(id);
       }}
     >
       {/* World coordinates are physical: the board itself is the same in both languages. */}
@@ -770,8 +783,10 @@ export function Board({
               key={i.id}
               item={i}
               editing={editing === i.id}
+              fresh={fresh === i.id}
               onDone={(text) => {
                 setEditing(null);
+                setFresh(null);
                 const clean = text.trim() || t("note");
                 if (clean !== i.text)
                   commit(items.map((j) => (j.id === i.id ? { ...i, text: clean } : j)));
@@ -1192,22 +1207,31 @@ function FileItem({
 function Note({
   item,
   editing,
+  fresh,
   onDone,
 }: {
   item: Extract<BoardItem, { kind: "note" }>;
   editing: boolean;
+  /** Select the whole text (a new note's placeholder); otherwise the caret goes to the end. */
+  fresh: boolean;
   onDone: (text: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!editing || !el) return;
-    el.focus();
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    getSelection()?.removeAllRanges();
-    getSelection()?.addRange(range);
-  }, [editing]);
+    // After the press is over: the browser moves focus on mousedown, which comes after the
+    // pointerdown that made or opened this note, and would take the focus straight back.
+    const id = requestAnimationFrame(() => {
+      el.focus();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      if (!fresh) range.collapse(false);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [editing, fresh]);
   return (
     <div
       ref={ref}
