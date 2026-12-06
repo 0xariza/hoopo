@@ -844,9 +844,11 @@ export function Board({
         ? "default"
         : tool === "eraser"
           ? "cell"
-          : tool === "text"
-            ? "text"
-            : "crosshair";
+          : tool === "laser"
+            ? "none"
+            : tool === "text"
+              ? "text"
+              : "crosshair";
 
   return (
     <div
@@ -1005,11 +1007,11 @@ export function Board({
                 key={k}
                 cx={q[0]}
                 cy={q[1]}
-                r={9 / z}
+                r={5 / z}
                 fill="#ff2d2d"
                 stroke="#fff"
-                strokeWidth={2 / z}
-                style={{ filter: "drop-shadow(0 0 8px #ff2d2d)" }}
+                strokeWidth={1.5 / z}
+                style={{ filter: "drop-shadow(0 0 6px #ff2d2d)" }}
               />
             ) : null,
           )}
