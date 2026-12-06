@@ -24,7 +24,7 @@ export function PrepareBoard({
 }) {
   const t = useTranslations("Board");
   const [scene, setScene] = useState(initial);
-  const { status, save } = useBoardSave(sessionId);
+  const { status, save, retry } = useBoardSave(sessionId);
   const change = (next: Scene) => {
     setScene(next);
     save(next);
@@ -70,6 +70,15 @@ export function PrepareBoard({
                 ? t("prepare.saveFailed")
                 : ""}
         </p>
+        {status === "error" && (
+          <button
+            type="button"
+            onClick={retry}
+            className="flex min-h-touch items-center rounded-lg px-2 text-sm font-semibold text-teal hover:bg-teal-soft"
+          >
+            {t("retry")}
+          </button>
+        )}
       </header>
       {scene ? (
         <Board

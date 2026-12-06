@@ -2739,8 +2739,11 @@
       "canWrite": "Learners can write",
       "following": "Following {name}'s view",
       "youCanWrite": "You can write on the board",
-      "waiting": "Loading the board…"
+      "waiting": "Loading the board…",
+      "saveFailed": "The board isn't saved. Check your connection."
     },
-    "zoomValue": "{value, number, percent}"
+    "zoomValue": "{value, number, percent}",
+    "retry": "Try again",
+    "undoMine": "Undo my last mark"
   }
 }

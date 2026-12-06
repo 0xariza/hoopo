@@ -4,13 +4,15 @@ import {
   fitBox,
   freeSpot,
   inkNear,
+  inLasso,
   inPolygon,
   transformAbout,
   visibleBox,
   withAttached,
   zoomAt,
 } from "../board/geometry";
-import { boardMessage, parseMessage, viewBox } from "../board/live";
+import { applyChange, changeOf, revertChange } from "../board/history";
+import { applyOps, boardMessage, diffItems, parseMessage, viewBox } from "../board/live";
 import { boardScene, emptyScene, learnerItem, lessonFrames, type BoardItem } from "../board/scene";
 
 const near = (a: number, b: number) => expect(a).toBeCloseTo(b, 6);
@@ -124,12 +126,11 @@ describe("board scene", () => {
 
 describe("board messages", () => {
   it("reads the teacher's board, a hello and a learner's line", () => {
-    expect(parseMessage(boardMessage, JSON.stringify({ t: "scene", scene: emptyScene() }))).toEqual(
-      {
-        t: "scene",
-        scene: emptyScene(),
-      },
-    );
+    const scene = { t: "scene", seq: 0, scene: emptyScene() };
+    expect(parseMessage(boardMessage, JSON.stringify(scene))).toEqual(scene);
+    const ops = { t: "ops", seq: 3, put: [line("x", [0, 0], [1, 1])], del: ["y"] };
+    expect(parseMessage(boardMessage, JSON.stringify(ops))).toEqual(ops);
+    expect(parseMessage(boardMessage, '{"t":"del","id":"x"}')).toEqual({ t: "del", id: "x" });
     expect(parseMessage(boardMessage, '{"t":"hello"}')).toEqual({ t: "hello" });
     expect(
       parseMessage(boardMessage, JSON.stringify({ t: "add", item: line("x", [0, 0], [1, 1]) })),
@@ -139,6 +140,10 @@ describe("board messages", () => {
   it("drops anything else", () => {
     expect(parseMessage(boardMessage, "not json")).toBeNull();
     expect(parseMessage(boardMessage, JSON.stringify({ t: "add", item: image }))).toBeNull();
+    expect(
+      parseMessage(boardMessage, '{"t":"scene","scene":{"v":1,"frames":[],"items":[]}}'),
+    ).toBeNull();
+    expect(parseMessage(boardMessage, '{"t":"del","id":"a b"}')).toBeNull();
     expect(parseMessage(viewBox, '{"x":0,"y":0,"w":0,"h":10}')).toBeNull();
     expect(parseMessage(viewBox, '{"x":0,"y":0,"w":5,"h":10}')).toEqual({
       x: 0,
@@ -146,5 +151,73 @@ describe("board messages", () => {
       w: 5,
       h: 10,
     });
+  });
+});
+
+describe("sending only what changed", () => {
+  const a = line("a", [0, 0], [1, 1]),
+    b = line("b", [0, 0], [2, 2]),
+    c = line("c", [0, 0], [3, 3]);
+
+  it("sends new, changed and removed items, and the learner gets the same board", () => {
+    const moved = transformAbout(b, [0, 0], 2, 0);
+    const next = [a, moved, c].filter((i) => i.id !== "a");
+    const ops = diffItems([a, b], next)!;
+    expect(ops.put.map((i) => i.id)).toEqual(["b", "c"]);
+    expect(ops.del).toEqual(["a"]);
+    expect(applyOps([a, b], ops)).toEqual(next);
+  });
+
+  it("sends nothing for an unchanged board", () => {
+    expect(diffItems([a, b], [a, b])).toEqual({ put: [], del: [] });
+  });
+
+  it("asks for the whole board when the order changed", () => {
+    expect(diffItems([a, b], [b, a])).toBeNull();
+  });
+});
+
+describe("undo and redo", () => {
+  const a = line("a", [0, 0], [1, 1]),
+    b = line("b", [0, 0], [2, 2]),
+    mine = line("m", [5, 5], [6, 6]);
+
+  it("takes back only the teacher's change, keeping a learner's ink added since", () => {
+    const moved = transformAbout(a, [0, 0], 2, 0);
+    const change = changeOf([a, b], [moved]);
+    // A learner adds a line after the teacher's change.
+    const now = [moved, mine];
+    expect(revertChange(now, change)).toEqual([a, b, mine]);
+    expect(applyChange([a, b, mine], change)).toEqual([moved, mine]);
+  });
+
+  it("puts a deleted item back where it was", () => {
+    const change = changeOf([a, b, mine], [a, mine]);
+    expect(revertChange([a, mine], change).map((i) => i.id)).toEqual(["a", "b", "m"]);
+  });
+});
+
+describe("the lasso", () => {
+  const square: [number, number][] = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+  ];
+
+  it("picks ink when most of its line is inside the loop", () => {
+    expect(inLasso(line("in", [2, 2], [8, 8]), square)).toBe(true);
+    expect(inLasso(line("half", [5, 5], [30, 5]), square)).toBe(false);
+    expect(inLasso(line("out", [20, 20], [30, 30]), square)).toBe(false);
+  });
+
+  it("follows a moved item", () => {
+    const outside = line("x", [20, 20], [28, 28]);
+    expect(inLasso({ ...outside, tx: -18, ty: -18 }, square)).toBe(true);
+  });
+
+  it("picks a picture by its centre", () => {
+    expect(inLasso({ ...image, w: 8, h: 8, x: 1, y: 1 }, square)).toBe(true);
+    expect(inLasso(image, square)).toBe(false);
   });
 });

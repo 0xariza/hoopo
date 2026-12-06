@@ -44,11 +44,13 @@ import {
   fitBox,
   freeSpot,
   inkNear,
+  inLasso,
   inPolygon,
   moveBy,
   noteHeight,
   noteWidth,
   pathOf,
+  pointAbout,
   svgTransform,
   transformAbout,
   union,
@@ -58,6 +60,7 @@ import {
   type Box,
   type Camera,
 } from "@/lib/board/geometry";
+import { applyChange, changeOf, isEmpty, revertChange, type Change } from "@/lib/board/history";
 import {
   HIGHLIGHTER,
   INKS,
@@ -81,7 +84,7 @@ type Drag =
   | { mode: "draw" }
   | { mode: "lasso" }
   | { mode: "erase"; before: BoardItem[] }
-  | { mode: "move"; ids: string[]; start: Point; before: BoardItem[] }
+  | { mode: "move"; ids: string[]; start: Point; before: BoardItem[]; loop0: Point[] | null }
   | {
       mode: "scale" | "rotate";
       ids: string[];
@@ -89,6 +92,7 @@ type Drag =
       r0: number;
       a0: number;
       before: BoardItem[];
+      loop0: Point[] | null;
     };
 
 const INK_NAMES = ["navy", "red", "teal", "cinnamon"] as const;
@@ -119,6 +123,7 @@ export function Board({
   access,
   onChange,
   onAdd,
+  onRemove,
   upload,
   follow,
   onView,
@@ -131,6 +136,8 @@ export function Board({
   onChange?: (scene: Scene) => void;
   /** access "ink": each item the learner adds. */
   onAdd?: (item: BoardItem) => void;
+  /** access "ink": the learner takes back one of their own items. */
+  onRemove?: (id: string) => void;
   /** The teacher's page upload: the stored file's id, or null when it failed. */
   upload?: (image: Blob, name: string) => Promise<string | null>;
   /** A world box to keep in view (a learner following the teacher). */
@@ -151,11 +158,17 @@ export function Board({
   const [sel, setSel] = useState<string[]>([]);
   const [draft, setDraft] = useState<BoardItem | null>(null);
   const [lasso, setLasso] = useState<Point[] | null>(null);
+  // The lasso loop stays drawn around what it picked and travels with it, as in note apps.
+  const [loop, setLoop] = useState<Point[] | null>(null);
   const [working, setWorking] = useState<BoardItem[] | null>(null);
   // A learner's additions show at once, until the teacher's board comes back with them.
   const [mine, setMine] = useState<BoardItem[]>([]);
-  const [undo, setUndo] = useState<BoardItem[][]>([]);
-  const [redo, setRedo] = useState<BoardItem[][]>([]);
+  // A learner's own items, newest last (their undo), and the ones they took back.
+  const [own, setOwn] = useState<string[]>([]);
+  const [gone, setGone] = useState<string[]>([]);
+  // The teacher's own changes only, so undo never takes away what learners added since.
+  const [undo, setUndo] = useState<Change[]>([]);
+  const [redo, setRedo] = useState<Change[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState<"shapes" | "add" | "plan" | null>(null);
   const [pdf, setPdf] = useState<File | null>(null);
@@ -165,7 +178,8 @@ export function Board({
 
   const known = new Set(scene.items.map((i) => i.id));
   const pending = mine.filter((i) => !known.has(i.id));
-  const items = working ?? (pending.length ? [...scene.items, ...pending] : scene.items);
+  const shown = pending.length ? [...scene.items, ...pending] : scene.items;
+  const items = working ?? (gone.length ? shown.filter((i) => !gone.includes(i.id)) : shown);
   const all = draft ? [...items, draft] : items;
   const tools: Tool[] =
     access === "all"
@@ -246,32 +260,47 @@ export function Board({
   }, []);
 
   // ---- changes ----
-  const commit = (next: BoardItem[]) => {
+  /**
+   * `next` is the board made from `base` (the items when a drag began). Only that change goes on
+   * the board as it is now, so a learner's line that came in meanwhile stays.
+   */
+  const commit = (next: BoardItem[], base: BoardItem[] = items) => {
     if (access === "all") {
-      setUndo((u) => [...u.slice(-49), scene.items]);
+      const change = changeOf(base, next);
+      if (isEmpty(change)) return;
+      setUndo((u) => [...u.slice(-49), change]);
       setRedo([]);
-      onChange?.({ ...scene, items: next });
+      onChange?.({ ...scene, items: applyChange(scene.items, change) });
     } else if (access === "ink") {
-      const added = next.filter((i) => !items.some((j) => j.id === i.id));
+      const added = next.filter((i) => !base.some((j) => j.id === i.id));
       added.forEach((i) => onAdd?.(i));
       setMine((m) => [...m.filter((i) => !known.has(i.id)), ...added]);
+      setOwn((o) => [...o.slice(-49), ...added.map((i) => i.id)]);
     }
   };
   const doUndo = () => {
-    const prev = undo.at(-1);
-    if (!prev) return;
+    if (access === "ink") {
+      const id = own.at(-1);
+      if (!id) return;
+      setOwn(own.slice(0, -1));
+      setGone((g) => [...g, id]);
+      onRemove?.(id);
+      return;
+    }
+    const change = undo.at(-1);
+    if (!change) return;
     setUndo(undo.slice(0, -1));
-    setRedo([...redo, scene.items]);
+    setRedo([...redo, change]);
     setSel([]);
-    onChange?.({ ...scene, items: prev });
+    onChange?.({ ...scene, items: revertChange(scene.items, change) });
   };
   const doRedo = () => {
-    const next = redo.at(-1);
-    if (!next) return;
+    const change = redo.at(-1);
+    if (!change) return;
     setRedo(redo.slice(0, -1));
-    setUndo([...undo, scene.items]);
+    setUndo([...undo, change]);
     setSel([]);
-    onChange?.({ ...scene, items: next });
+    onChange?.({ ...scene, items: applyChange(scene.items, change) });
   };
   const removeSel = () => {
     if (!sel.length) return;
@@ -288,6 +317,7 @@ export function Board({
   const pickTool = (next: Tool) => {
     setTool(next);
     if (next !== "select") setSel([]);
+    setLoop(null);
     setMenu(null);
   };
 
@@ -297,9 +327,9 @@ export function Board({
       const target = e.target as HTMLElement;
       if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (access === "all" && mod && e.key.toLowerCase() === "z") {
+      if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        if (e.shiftKey) doRedo();
+        if (e.shiftKey && access === "all") doRedo();
         else doUndo();
       } else if (access === "all" && (e.key === "Delete" || e.key === "Backspace") && sel.length) {
         e.preventDefault();
@@ -322,6 +352,7 @@ export function Board({
     return [e.clientX - r.left, e.clientY - r.top];
   };
   const selBox = () => union(items.filter((i) => sel.includes(i.id)).map(bbox));
+  const shownLoop = tool === "lasso" && sel.length && loop ? loop : null;
   const hitAt = (target: Element, w: Point) => {
     const el = target.closest("[data-id]");
     const id = el?.getAttribute("data-id");
@@ -361,7 +392,7 @@ export function Board({
     if (handle && access === "all") {
       const ids = withAttached(items, sel);
       if (handle === "box") {
-        drag.current = { mode: "move", ids, start: w, before: items };
+        drag.current = { mode: "move", ids, start: w, before: items, loop0: shownLoop };
       } else {
         const b = selBox()!,
           c = centerOf(b);
@@ -382,6 +413,7 @@ export function Board({
           r0: Math.max(1, Math.hypot(corner[0] - c[0], corner[1] - c[1])),
           a0: Math.atan2(w[1] - c[1], w[0] - c[0]),
           before: items,
+          loop0: shownLoop,
         };
       }
       return;
@@ -395,7 +427,13 @@ export function Board({
     if (tool === "select" && hit) {
       const next = sel.includes(hit.id) ? sel : e.shiftKey ? [...sel, hit.id] : [hit.id];
       setSel(next);
-      drag.current = { mode: "move", ids: withAttached(items, next), start: w, before: items };
+      drag.current = {
+        mode: "move",
+        ids: withAttached(items, next),
+        start: w,
+        before: items,
+        loop0: null,
+      };
       return;
     }
     if (tool === "eraser") {
@@ -403,9 +441,22 @@ export function Board({
       erase(items, w);
       return;
     }
+    if (tool === "lasso" && shownLoop && inPolygon(w, shownLoop)) {
+      // Anywhere inside the loop picks the things up, as in note apps.
+      drag.current = {
+        mode: "move",
+        ids: withAttached(items, sel),
+        start: w,
+        before: items,
+        loop0: shownLoop,
+      };
+      return;
+    }
     if (tool === "lasso") {
+      // Outside the picked things: drop them and draw a new loop.
       drag.current = { mode: "lasso" };
       setSel([]);
+      setLoop(null);
       setLasso([w]);
       return;
     }
@@ -492,6 +543,7 @@ export function Board({
       const dx = w[0] - d.start[0],
         dy = w[1] - d.start[1];
       setWorking(d.before.map((i) => (d.ids.includes(i.id) ? moveBy(i, dx, dy) : i)));
+      if (d.loop0) setLoop(d.loop0.map((q): Point => [q[0] + dx, q[1] + dy]));
     } else {
       let k = 1,
         rad = 0;
@@ -501,6 +553,7 @@ export function Board({
         if (e.shiftKey) rad = Math.round(rad / (Math.PI / 12)) * (Math.PI / 12);
       }
       setWorking(d.before.map((i) => (d.ids.includes(i.id) ? transformAbout(i, d.c, k, rad) : i)));
+      if (d.loop0) setLoop(d.loop0.map((q) => pointAbout(q, d.c, k, rad)));
     }
   };
 
@@ -517,19 +570,15 @@ export function Board({
       setDraft(null);
     } else if (d.mode === "lasso") {
       const poly = lasso ?? [];
-      const picked =
-        poly.length < 3
-          ? []
-          : items.filter((i) => inPolygon(centerOf(bbox(i)), poly)).map((i) => i.id);
+      const picked = poly.length < 3 ? [] : items.filter((i) => inLasso(i, poly)).map((i) => i.id);
       setLasso(null);
       setSel(picked);
-      if (picked.length) {
-        setTool("select");
-        say(t("hint"));
-      }
-    } else if (d.mode !== "pan" && d.mode !== "pinch" && working) {
+      // The lasso stays the tool: drag inside the loop to move, tap outside for a new loop.
+      setLoop(picked.length ? poly : null);
+      if (picked.length) say(t("hint"));
+    } else if (d.mode !== "pan" && d.mode !== "pinch" && d.mode !== "draw" && working) {
       setWorking(null);
-      commit(working);
+      commit(working, d.before);
     }
   };
 
@@ -696,6 +745,15 @@ export function Board({
               />
             ) : null,
           )}
+          {shownLoop && (
+            <path
+              d={`M${shownLoop.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join(" L ")} Z`}
+              fill="rgba(14,124,127,.08)"
+              stroke="#0e7c7f"
+              strokeWidth={2 / z}
+              strokeDasharray={`${8 / z} ${6 / z}`}
+            />
+          )}
           {lasso && lasso.length > 1 && (
             <path
               d={`M${lasso.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join(" L ")} Z`}
@@ -725,7 +783,7 @@ export function Board({
           <>
             <div
               data-h="box"
-              className="absolute cursor-move border-teal bg-teal/5"
+              className={`absolute cursor-move border-teal ${shownLoop ? "border-dashed opacity-60" : "bg-teal/5"}`}
               style={{
                 left: box.x0,
                 top: box.y0,
@@ -945,6 +1003,17 @@ export function Board({
               />
             </button>
           ))}
+          {access === "ink" && (
+            <>
+              <span aria-hidden="true" className="mx-1 h-7 w-px bg-hairline" />
+              <ToolButton
+                icon={Undo2}
+                label={t("undoMine")}
+                disabled={!own.length}
+                onClick={doUndo}
+              />
+            </>
+          )}
           {access === "all" && (
             <>
               <span aria-hidden="true" className="mx-1 h-7 w-px bg-hairline" />
