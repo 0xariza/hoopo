@@ -17,12 +17,12 @@ with held sessions are locked; upcoming sessions move on their own).
 quiet "Add learner" button opens a searchable picker). The class page has a navy "next step" card (progress and the one
 thing to do now: enter the room from 10 minutes before the start, mark attendance, give homework for
 the last held session, or prepare the next board), the details, and four tabs: Sessions (grouped into
-"Needs you", "Upcoming" and "Past"; each row has one button for its state and a "⋮" menu with the
-rest: cancel or change the time before a session starts; mark attendance — present, absent
-(charged), excused (not charged) — once it has started), Learners (add with search; each learner's
-"⋮" menu moves them to another class with free seats or ends their place after a confirmation; past
-learners), Path and Money. The class's own "⋮" menu holds copy link, add session, edit, continue
-with next course and archive. A make-up session is added by hand on `/admin/classes/[id]/makeup`, with
+"Needs you", "Upcoming" and "Past"; each row shows its actions as buttons, the main one for its state
+first: cancel or change the time before a session starts; mark attendance — present, absent
+(charged), excused (not charged) — once it has started), Learners (add with search; buttons on each
+learner move them to another class with free seats or end their place after a confirmation; past
+learners), Path and Money. Copy link, add session and edit sit under the title; archive is at the
+bottom while nobody is in the class. A make-up session is added by hand on `/admin/classes/[id]/makeup`, with
 a clash check against all of Mona's sessions. "Continue with next course" unlocks once no session is
 left to run. There is no waitlist: a full class takes nobody. Students never reach these pages.
 
@@ -99,8 +99,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 
 **Steps:**
 
-1. On a class page, open session 1's "⋮" menu, press "Cancel session", type a reason, press
-   "Cancel session" - expect:
+1. On a class page, press "Cancel" on session 1, type a reason, press "Cancel session" - expect:
    session 1 shows "Cancelled" and "Cancelled by you: “…” · not charged"
 2. Press "Add replacement" on the cancelled session - expect: the make-up page with "Session 1 · cancelled" chosen
 3. Pick a day and type a time that overlaps the class - expect: "Clashes with …"; change the time to a
@@ -124,8 +123,8 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 
 **Steps:**
 
-1. With Sara in class A and a class B with a free seat, open the Learners tab, open Sara's "⋮"
-   menu, press "Move to another class", pick B, press "Confirm move" - expect: Sara is no longer in
+1. With Sara in class A and a class B with a free seat, open the Learners tab, press "Move Sara
+   to another class", pick B, press "Confirm move" - expect: Sara is no longer in
    A's learners - expect: her profile's Classes
    card shows B "In class" and A "Ended"
 
@@ -135,7 +134,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 
 **Steps:**
 
-1. On a running class, open the class's "⋮" menu - expect: "Continue with next course" is disabled with "Unlocks after the last
+1. On a running class - expect: the top card says "Continue with next course" is locked with "Unlocks after the last
    session (…)"
 2. With every session held - expect: it's a link on the top card; follow it - expect: "Continue with next course" form
    with the level one higher and the same learners; press "Create class" - expect: the new class page

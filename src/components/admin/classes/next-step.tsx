@@ -26,11 +26,14 @@ export function NextStepCard({
   sessions,
   sessionCount,
   finished,
+  nextLocked,
 }: {
   classId: string;
   sessions: SessionRow[];
   sessionCount: number;
   finished: boolean;
+  /** While the class runs: when "Continue with next course" unlocks. */
+  nextLocked: string | null;
 }) {
   const t = useTranslations("Admin.classes");
   const tc = useTranslations("Classroom");
@@ -171,6 +174,7 @@ export function NextStepCard({
         {t("detail.cancelledCount", { count: cancelled })}
       </p>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {nextLocked && <p className="text-xs text-white/60">{nextLocked}</p>}
     </section>
   );
 }

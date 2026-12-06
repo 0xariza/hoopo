@@ -24,3 +24,10 @@ export type ButtonVariant = keyof typeof variants;
 export function buttonClass(variant: ButtonVariant = "primary", extra = "") {
   return `${base} ${variants[variant]} ${extra}`.trim();
 }
+
+/** A small text button with an icon, for the secondary actions in a list row. */
+export function chipClass(tone: "normal" | "danger" = "normal") {
+  return `inline-flex min-h-10 items-center gap-1 rounded-xl px-2.5 text-sm font-bold transition ${
+    tone === "danger" ? "text-red-700 hover:bg-red-50" : "text-brand hover:bg-mist"
+  }`;
+}

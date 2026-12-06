@@ -6,7 +6,7 @@ const t = messages.en.Admin.classes;
 
 test.describe("Classes", () => {
   test("cancel-session-and-add-make-up", async ({ page, seedTeaching, createClass }) => {
-    // 1. On a class page, cancel session 1 from its menu with a reason
+    // 1. On a class page, cancel session 1 with a reason
     const { teacherId, saraId } = await seedTeaching();
     const cls = await createClass({
       teacherId,
@@ -21,11 +21,7 @@ test.describe("Classes", () => {
     await expect(page).toHaveURL(/\/en\/admin$/);
     await page.goto(`/en/admin/classes/${cls.id}`);
     await page
-      .getByRole("button", { name: t.detail.sessionActions.replace("{title}", "Session 1") })
-      .click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: new RegExp(`^${t.detail.cancelSession}`) })
+      .getByRole("button", { name: t.detail.cancelSessionLabel.replace("{title}", "Session 1") })
       .click();
     await page.getByRole("textbox", { name: t.cancel.reason }).fill("Holiday");
     await page.getByRole("dialog").getByRole("button", { name: t.cancel.confirm }).click();

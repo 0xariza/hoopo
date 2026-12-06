@@ -12,8 +12,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import { JoinLink } from "@/components/classroom/join-link";
-import { ActionMenu, MenuSeparator, MenuText, menuItemClass } from "@/components/ui/action-menu";
-import { buttonClass } from "@/components/ui/button";
+import { chipClass } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
 import { formatNumber } from "@/lib/format";
@@ -40,12 +39,13 @@ const numberTone: Record<SessionPhase, string> = {
   cancelled: "bg-[#edf0f3] text-body/60 line-through",
 };
 
-const rowButton = buttonClass("ghost", "min-h-10 px-4 text-sm");
+const rowButton =
+  "inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-brand px-3 text-sm font-bold text-brand transition hover:bg-mist";
 
 /**
  * The class's sessions in three groups: what needs Mona (attendance, homework for the last held
- * session), what is coming, and what is past. Each row shows the one action that fits its state;
- * the rest are in its "⋮" menu.
+ * session), what is coming, and what is past. Each row shows its actions as buttons, the main
+ * one for its state first.
  */
 export function SessionsPanel({
   classId,
@@ -158,6 +158,9 @@ export function SessionsPanel({
   }
 }
 
+const chip = chipClass();
+const dangerChip = chipClass("danger");
+
 function Row({
   classId,
   session: s,
@@ -174,78 +177,107 @@ function Row({
   note: string;
 }) {
   const t = useTranslations("Admin.classes");
-  const tc = useTranslations("Classroom");
   const locale = useLocale() as Locale;
   const n = (v: number) => formatNumber(v, locale);
   const { when, markHeld, move, cancel } = useSessionActions();
   const title = s.number ? t("detail.sessionTitle", { n: n(s.number) }) : t("detail.makeup");
-  const room = `/admin/classroom/${s.id}`;
-  const board = `/admin/board/${s.id}`;
   const afterClass = `/admin/sessions/${s.id}`;
-  const homeworkLabel = s.homework
-    ? t("detail.homeworkCount", { count: s.homework })
-    : t("detail.giveHomework");
-  const canReplace = phase === "cancelled" && !replaced;
+  const replace = `/admin/classes/${classId}/makeup?replaces=${s.id}`;
 
-  const enter = (className: string, children: ReactNode) => (
+  const enter = (className: string, label: string) => (
     <JoinLink
-      href={room}
+      href={`/admin/classroom/${s.id}`}
       role="teacher"
       startsAt={s.startsAt}
       endsAt={s.endsAt}
       open={roomOpen}
       className={className}
     >
-      {children}
+      <VideoCamera aria-hidden size={18} weight="fill" />
+      {label}
     </JoinLink>
   );
+  const board = (className: string) => (
+    <Link href={`/admin/board/${s.id}`} className={className}>
+      <PresentationChart aria-hidden size={18} />
+      {t("detail.board")}
+    </Link>
+  );
+  const attendance = (className: string, label: string) => (
+    <button type="button" onClick={() => markHeld(s)} className={className}>
+      <CheckCircle aria-hidden size={18} />
+      {label}
+    </button>
+  );
+  const mark =
+    "inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-cinnamon-ink px-3 text-sm font-bold text-cinnamon-ink transition hover:bg-cinnamon-soft";
 
-  let primary: ReactNode = null;
-  if ((phase === "upcoming" || phase === "live") && roomOpen)
-    primary = enter(
-      rowButton,
+  let actions: ReactNode = null;
+  if (phase === "upcoming")
+    actions = (
       <>
-        <VideoCamera aria-hidden size={18} weight="fill" />
-        {t("detail.enter")}
-      </>,
+        {roomOpen ? enter(rowButton, t("detail.enter")) : board(rowButton)}
+        {roomOpen && board(chip)}
+        <button
+          type="button"
+          onClick={() => move(s)}
+          aria-label={t("detail.moveSession", { title })}
+          className={chip}
+        >
+          <Clock aria-hidden size={18} />
+          {t("detail.move")}
+        </button>
+        <button
+          type="button"
+          onClick={() => cancel(s)}
+          aria-label={t("detail.cancelSessionLabel", { title })}
+          className={dangerChip}
+        >
+          <XCircle aria-hidden size={18} />
+          {t("detail.cancelSession")}
+        </button>
+      </>
     );
-  else if (phase === "upcoming")
-    primary = (
-      <Link href={board} className={rowButton}>
-        {t("detail.board")}
-      </Link>
+  else if (phase === "live")
+    actions = (
+      <>
+        {enter(rowButton, t("detail.enter"))}
+        {attendance(chip, t("detail.sessionFinished"))}
+        {board(chip)}
+      </>
     );
   else if (phase === "ended")
-    primary = (
-      <button
-        type="button"
-        onClick={() => markHeld(s)}
-        className={buttonClass(
-          "ghost",
-          "min-h-10 shrink-0 border-cinnamon-ink px-4 text-sm text-cinnamon-ink hover:bg-cinnamon-soft",
-        )}
-      >
-        {t("detail.markHeld")}
-      </button>
+    actions = (
+      <>
+        {attendance(mark, t("detail.markHeld"))}
+        {roomOpen && enter(chip, t("detail.backToRoom"))}
+        {board(chip)}
+      </>
     );
   else if (phase === "held")
-    primary = (
-      <Link href={`${afterClass}?step=homework`} className={rowButton}>
-        {homeworkLabel}
-      </Link>
+    actions = (
+      <>
+        <Link href={`${afterClass}?step=homework`} className={rowButton}>
+          <NotePencil aria-hidden size={18} />
+          {s.homework ? t("detail.homeworkCount", { count: s.homework }) : t("detail.giveHomework")}
+        </Link>
+        <Link href={afterClass} className={chip}>
+          <CheckCircle aria-hidden size={18} />
+          {t("detail.afterClass")}
+        </Link>
+        {board(chip)}
+      </>
     );
-  else if (canReplace)
-    primary = (
-      <Link href={`/admin/classes/${classId}/makeup?replaces=${s.id}`} className={rowButton}>
+  else if (!replaced)
+    actions = (
+      <Link href={replace} className={rowButton}>
+        <CalendarPlus aria-hidden size={18} />
         {t("detail.replace")}
       </Link>
     );
 
-  const menuTitle = `${title} · ${when(s)}`;
-  const item = menuItemClass();
-
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-5">
+    <li className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
       <span
         className={`grid size-9 shrink-0 place-items-center rounded-xl font-extrabold ${numberTone[phase]}`}
       >
@@ -260,130 +292,8 @@ function Row({
           {note}
         </p>
       </div>
-      {primary && (
-        <div className="order-last basis-full ps-12 sm:order-none sm:basis-auto sm:ps-0">
-          {primary}
-        </div>
-      )}
-      {(phase !== "cancelled" || canReplace) && (
-        <ActionMenu label={t("detail.sessionActions", { title })} title={menuTitle}>
-          {(close) => (
-            <>
-              {(phase === "upcoming" || phase === "live" || phase === "ended") &&
-                (roomOpen ? (
-                  <li>
-                    {enter(
-                      item,
-                      <>
-                        <VideoCamera aria-hidden size={22} className="text-brand" />
-                        <MenuText
-                          label={phase === "ended" ? t("detail.backToRoom") : tc("enter")}
-                          hint={phase === "ended" ? t("detail.backToRoomHint") : undefined}
-                        />
-                      </>,
-                    )}
-                  </li>
-                ) : phase === "upcoming" ? (
-                  <li>
-                    <button type="button" disabled className={item}>
-                      <VideoCamera aria-hidden size={22} className="text-brand" />
-                      <MenuText label={tc("enter")} hint={t("detail.enterHint")} />
-                    </button>
-                  </li>
-                ) : null)}
-              {(phase === "live" || phase === "ended") && (
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      close();
-                      markHeld(s);
-                    }}
-                    className={item}
-                  >
-                    <CheckCircle aria-hidden size={22} className="text-brand" />
-                    <MenuText
-                      label={phase === "live" ? t("detail.sessionFinished") : t("detail.markHeld")}
-                      hint={t("detail.markHeldHint")}
-                    />
-                  </button>
-                </li>
-              )}
-              {phase === "held" && (
-                <>
-                  <li>
-                    <Link href={`${afterClass}?step=homework`} className={item}>
-                      <NotePencil aria-hidden size={22} className="text-brand" />
-                      <MenuText label={homeworkLabel} hint={t("detail.homeworkHint")} />
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href={afterClass} className={item}>
-                      <CheckCircle aria-hidden size={22} className="text-brand" />
-                      <MenuText label={t("detail.afterClass")} hint={t("detail.afterClassHint")} />
-                    </Link>
-                  </li>
-                </>
-              )}
-              {phase !== "cancelled" && (
-                <li>
-                  <Link href={board} className={item}>
-                    <PresentationChart aria-hidden size={22} className="text-brand" />
-                    <MenuText
-                      label={t("detail.board")}
-                      hint={
-                        phase === "upcoming"
-                          ? t("detail.boardHintPrepare")
-                          : phase === "held"
-                            ? t("detail.boardHintReview")
-                            : undefined
-                      }
-                    />
-                  </Link>
-                </li>
-              )}
-              {phase === "upcoming" && (
-                <>
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        close();
-                        move(s);
-                      }}
-                      className={item}
-                    >
-                      <Clock aria-hidden size={22} className="text-brand" />
-                      <MenuText label={t("detail.move")} />
-                    </button>
-                  </li>
-                  <MenuSeparator />
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        close();
-                        cancel(s);
-                      }}
-                      className={menuItemClass("danger")}
-                    >
-                      <XCircle aria-hidden size={22} />
-                      <MenuText label={t("detail.cancelSession")} hint={t("detail.cancelHint")} />
-                    </button>
-                  </li>
-                </>
-              )}
-              {canReplace && (
-                <li>
-                  <Link href={`/admin/classes/${classId}/makeup?replaces=${s.id}`} className={item}>
-                    <CalendarPlus aria-hidden size={22} className="text-brand" />
-                    <MenuText label={t("detail.replace")} hint={t("detail.replaceHint")} />
-                  </Link>
-                </li>
-              )}
-            </>
-          )}
-        </ActionMenu>
+      {actions && (
+        <div className="flex w-full flex-wrap items-center gap-1.5 sm:ps-12">{actions}</div>
       )}
     </li>
   );

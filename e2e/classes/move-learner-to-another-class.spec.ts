@@ -26,15 +26,12 @@ test.describe("Classes", () => {
     await expect(page).toHaveURL(/\/en\/admin$/);
     await page.goto(`/en/admin/classes/${a.id}`);
     await page.getByRole("tab", { name: t.detail.learners }).click();
-    await page
-      .getByRole("button", { name: t.detail.learnerActions.replace("{name}", "Sara") })
-      .click();
-    await page.getByRole("dialog").getByRole("button", { name: t.detail.moveLearner }).click();
+    await page.getByRole("button", { name: t.detail.moveLabel.replace("{name}", "Sara") }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("radio", { name: /Evening B1/ }).click();
     await dialog.getByRole("button", { name: t.move.confirm }).click();
     await expect(
-      page.getByRole("button", { name: t.detail.learnerActions.replace("{name}", "Sara") }),
+      page.getByRole("button", { name: t.detail.moveLabel.replace("{name}", "Sara") }),
     ).toHaveCount(0);
 
     await page.goto(`/en/admin/students/${saraId}`);

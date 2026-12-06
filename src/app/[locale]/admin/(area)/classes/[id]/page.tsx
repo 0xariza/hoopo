@@ -1,4 +1,4 @@
-import { CaretDown } from "@phosphor-icons/react/dist/ssr";
+import { Archive, CaretDown } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
@@ -9,10 +9,11 @@ import { ClassMoney } from "@/components/admin/finance/class-money";
 import { Roster } from "@/components/admin/classes/roster";
 import { PathCard } from "@/components/admin/paths/path-card";
 import { scheduleText } from "@/components/admin/classes/schedule-text";
-import { ClassMenu } from "@/components/admin/classes/class-menu";
+import { ClassActions } from "@/components/admin/classes/class-actions";
 import { NextStepCard } from "@/components/admin/classes/next-step";
 import { SessionActionsProvider } from "@/components/admin/classes/session-actions";
 import { SessionsPanel } from "@/components/admin/classes/sessions-panel";
+import { chipClass } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
@@ -20,6 +21,7 @@ import { formatDate, formatNumber, formatToman, fromTehranTime } from "@/lib/for
 import { classTitle, learnerNames } from "@/lib/names";
 import { requireTeacher } from "@/server/auth/current";
 import { listCandidates, listClasses } from "@/server/classes/classes";
+import { archiveClassAction } from "@/server/classes/actions";
 import { getClassDetail } from "@/server/classes/sessions";
 import { moveCreditProposal } from "@/server/billing/payments";
 import { listInvoiceRows } from "@/server/billing/reports";
@@ -191,7 +193,7 @@ async function ClassView({
   return (
     <SessionActionsProvider learners={cls.learners} serverNow={now.getTime()}>
       <BackLink href="/admin/classes" label={t("back")} />
-      <header className="flex items-start justify-between gap-3">
+      <header className="space-y-2">
         <div className="flex min-w-0 items-center gap-3 sm:gap-4">
           <span
             dir="ltr"
@@ -210,26 +212,10 @@ async function ClassView({
             </div>
           </div>
         </div>
-        <ClassMenu
+        <ClassActions
           classId={cls.id}
-          title={title}
-          locale={locale}
           shareUrl={running ? `${process.env.APP_URL}/j/${cls.id}` : null}
           canEdit={cls.state !== "archived"}
-          canAddSession={cls.state !== "archived"}
-          next={
-            cls.state === "finished"
-              ? { open: true }
-              : running && last
-                ? {
-                    open: false,
-                    hint: t("detail.nextLocked", {
-                      date: formatDate(last.startsAt, locale, { year: false }),
-                    }),
-                  }
-                : null
-          }
-          archive={cls.state !== "archived" ? { open: cls.learners.length === 0 } : null}
         />
       </header>
 
@@ -240,6 +226,13 @@ async function ClassView({
             sessions={cls.sessions}
             sessionCount={cls.sessionCount}
             finished={cls.state === "finished"}
+            nextLocked={
+              running && last
+                ? t("detail.nextLocked", {
+                    date: formatDate(last.startsAt, locale, { year: false }),
+                  })
+                : null
+            }
           />
           <details className="group rounded-card border border-hairline bg-white p-5 lg:hidden">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-extrabold text-ocean">
@@ -284,6 +277,16 @@ async function ClassView({
           />
         </div>
       </div>
+      {cls.state !== "archived" && cls.learners.length === 0 && (
+        <form action={archiveClassAction} className="border-t border-hairline pt-4">
+          <input type="hidden" name="id" value={cls.id} />
+          <input type="hidden" name="locale" value={locale} />
+          <button type="submit" className={chipClass("danger")}>
+            <Archive aria-hidden size={18} />
+            {t("detail.archive")}
+          </button>
+        </form>
+      )}
     </SessionActionsProvider>
   );
 }
