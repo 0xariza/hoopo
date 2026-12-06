@@ -129,9 +129,9 @@ const KEYS: Record<string, Tool> = {
   t: "text",
 };
 const newId = () => crypto.randomUUID();
-/** How long a laser point glows, and how often the trail goes out to the class. */
-const LASER_MS = 700;
+/** How often the laser dot goes out to the class while it moves, and while it stands still. */
 const LASER_SEND_MS = 66;
+const LASER_KEEP_MS = 1000;
 const isInk = (t: Tool) => t === "pen" || (SHAPES as readonly string[]).includes(t);
 
 /**
@@ -167,9 +167,9 @@ export function Board({
   follow?: Box | null;
   /** The world box in view, as it changes (the teacher, for followers). */
   onView?: (box: Box) => void;
-  /** The teacher's laser trail as it changes (empty when it fades), never saved. */
-  onLaser?: (trail: Point[]) => void;
-  /** The teacher's laser trail, shown to learners. */
+  /** The teacher's laser dot as it moves ([point], or [] when it goes), never saved. */
+  onLaser?: (dot: Point[]) => void;
+  /** The teacher's laser dot, shown to learners. */
   laser?: Point[] | null;
   /** More controls for the top bar. */
   children?: ReactNode;
@@ -208,29 +208,48 @@ export function Board({
   const [notice, setNotice] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, Point>());
-  // The laser: recent points with their time; they fade and are never part of the board.
-  const trail = useRef<{ p: Point; t: number }[]>([]);
-  const [glow, setGlow] = useState<Point[]>([]);
+  // The laser: one glowing dot, as in note apps, never part of the board. It goes out to the
+  // class at most LASER_SEND_MS apart (the last place always arrives), and again every
+  // LASER_KEEP_MS while it stands still, so learners know it is still there.
+  const [dot, setDot] = useState<Point | null>(null);
+  const laserLast = useRef<Point | null>(null);
   const laserSent = useRef(0);
-  const laserFrame = useRef(0);
-  const pointLaser = (w: Point) => {
-    trail.current.push({ p: w, t: performance.now() });
-    if (laserFrame.current) return;
-    const tick = () => {
-      const now = performance.now();
-      trail.current = trail.current.filter((q) => now - q.t < LASER_MS);
-      const pts = trail.current.map((q) => q.p);
-      setGlow(pts);
-      if (onLaser && (now - laserSent.current >= LASER_SEND_MS || !pts.length)) {
-        laserSent.current = now;
-        // Whole world units are plenty, and keep the message small.
-        onLaser(pts.slice(-30).map((q): Point => [Math.round(q[0]), Math.round(q[1])]));
-      }
-      laserFrame.current = pts.length ? requestAnimationFrame(tick) : 0;
-    };
-    laserFrame.current = requestAnimationFrame(tick);
+  const laserTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flushLaser = useCallback(() => {
+    laserTimer.current = undefined;
+    laserSent.current = performance.now();
+    const q = laserLast.current;
+    // Whole world units are plenty, and keep the message small.
+    onLaser?.(q ? [[Math.round(q[0]), Math.round(q[1])]] : []);
+  }, [onLaser]);
+  const shareLaser = (p: Point | null) => {
+    laserLast.current = p;
+    if (!onLaser) return;
+    if (!p) {
+      clearTimeout(laserTimer.current);
+      return flushLaser();
+    }
+    if (laserTimer.current) return;
+    const wait = LASER_SEND_MS - (performance.now() - laserSent.current);
+    if (wait <= 0) flushLaser();
+    else laserTimer.current = setTimeout(flushLaser, wait);
   };
-  useEffect(() => () => cancelAnimationFrame(laserFrame.current), []);
+  const pointLaser = (w: Point) => {
+    setDot(w);
+    shareLaser(w);
+  };
+  const hideLaser = () => {
+    if (!laserLast.current) return;
+    setDot(null);
+    shareLaser(null);
+  };
+  const showing = dot !== null;
+  useEffect(() => {
+    if (!showing || !onLaser) return;
+    const id = setInterval(flushLaser, LASER_KEEP_MS);
+    return () => clearInterval(id);
+  }, [showing, onLaser, flushLaser]);
+  useEffect(() => () => clearTimeout(laserTimer.current), []);
 
   const known = new Set(scene.items.map((i) => i.id));
   const pending = mine.filter((i) => !known.has(i.id));
@@ -407,6 +426,7 @@ export function Board({
     );
   };
   const pickTool = (next: Tool) => {
+    if (next !== "laser") hideLaser();
     setTool(next);
     setFrameSel(null);
     if (next !== "select") setSel([]);
@@ -710,6 +730,8 @@ export function Board({
   const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     pointers.current.delete(e.pointerId);
     const d = drag.current;
+    // A finger or pen lifts the laser dot; a mouse keeps it while it is over the board.
+    if (d?.mode === "laser" && e.pointerType !== "mouse") hideLaser();
     if (!d || (d.mode === "pinch" && pointers.current.size)) return;
     drag.current = null;
     if (d.mode === "draw" && draft) {
@@ -845,6 +867,7 @@ export function Board({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onPointerLeave={hideLaser}
       onDoubleClick={(e) => {
         // Pointer capture makes the board itself the target: look at what is under the pointer.
         const under = document.elementFromPoint(e.clientX, e.clientY);
@@ -976,29 +999,18 @@ export function Board({
               strokeDasharray={`${8 / z} ${6 / z}`}
             />
           )}
-          {[glow, laser ?? []].map((pts, k) =>
-            pts.length ? (
-              <g key={k}>
-                {pts.length > 1 && (
-                  <path
-                    d={`M${pts.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join(" L ")}`}
-                    fill="none"
-                    stroke="#ff2d2d"
-                    strokeOpacity={0.55}
-                    strokeWidth={7 / z}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    style={{ filter: "drop-shadow(0 0 4px #ff2d2d)" }}
-                  />
-                )}
-                <circle
-                  cx={pts.at(-1)![0]}
-                  cy={pts.at(-1)![1]}
-                  r={7 / z}
-                  fill="#ff2d2d"
-                  style={{ filter: "drop-shadow(0 0 6px #ff2d2d)" }}
-                />
-              </g>
+          {[dot, laser?.[0]].map((q, k) =>
+            q ? (
+              <circle
+                key={k}
+                cx={q[0]}
+                cy={q[1]}
+                r={9 / z}
+                fill="#ff2d2d"
+                stroke="#fff"
+                strokeWidth={2 / z}
+                style={{ filter: "drop-shadow(0 0 8px #ff2d2d)" }}
+              />
             ) : null,
           )}
           {lasso && lasso.length > 1 && (

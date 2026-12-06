@@ -147,7 +147,7 @@ describe("board messages", () => {
     ).toMatchObject({ t: "add" });
   });
 
-  it("reads the teacher's laser trail, and drops a broken one", () => {
+  it("reads the teacher's laser dot, and drops a broken one", () => {
     expect(parseMessage(laserTrail, "[[1,2],[3,4]]")).toEqual([
       [1, 2],
       [3, 4],

@@ -147,7 +147,7 @@ export function useClassBoard(info: ClassroomInfo) {
     send({ t: "hello" }, [tid]);
   }, [teacherSide, open, tid, send]);
 
-  // The laser goes over the fast, lossy channel: a lost frame only makes it jump a little.
+  // The laser dot goes over the fast, lossy channel: a lost message only makes it jump a little.
   const [laser, setLaser] = useState<Point[] | null>(null);
   const laserOff = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const { send: sendLaserRaw } = useDataChannel(LASER_TOPIC, (msg) => {
@@ -155,9 +155,9 @@ export function useClassBoard(info: ClassroomInfo) {
     const pts = parseMessage(laserTrail, decoder.decode(msg.payload));
     if (!pts) return;
     setLaser(pts.length ? pts : null);
-    // If the last (empty) trail never arrives, it still goes away.
+    // The teacher repeats a still dot every second: if nothing comes, it went away.
     clearTimeout(laserOff.current);
-    laserOff.current = setTimeout(() => setLaser(null), 1500);
+    laserOff.current = setTimeout(() => setLaser(null), 2500);
   });
   useEffect(() => () => clearTimeout(laserOff.current), []);
   const sendLaser = useCallback(
