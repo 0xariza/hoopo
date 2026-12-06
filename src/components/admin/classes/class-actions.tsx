@@ -4,6 +4,7 @@ import { CalendarPlus, Check, LinkSimple, PencilSimple } from "@phosphor-icons/r
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { iconButtonClass } from "@/components/ui/button";
+import { IconTip } from "@/components/ui/icon-tip";
 import { Link } from "@/i18n/navigation";
 
 /** The class's own actions beside its title, as icon buttons: copy the share link, add a session, edit. */
@@ -30,28 +31,23 @@ export function ClassActions({
             await navigator.clipboard.writeText(shareUrl);
             setCopied(true);
           }}
-          title={t("detail.share")}
           className={icon}
         >
           <CopyIcon aria-hidden size={22} />
-          <span aria-live="polite" className="sr-only">
-            {copied ? t("detail.shareCopied") : t("detail.share")}
+          <span aria-live="polite">
+            <IconTip text={copied ? t("detail.shareCopied") : t("detail.share")} />
           </span>
         </button>
       )}
       {canEdit && (
         <>
-          <Link
-            href={`/admin/classes/${classId}/makeup`}
-            className={icon}
-            title={t("detail.addSession")}
-          >
+          <Link href={`/admin/classes/${classId}/makeup`} className={icon}>
             <CalendarPlus aria-hidden size={22} />
-            <span className="sr-only">{t("detail.addSession")}</span>
+            <IconTip text={t("detail.addSession")} />
           </Link>
-          <Link href={`/admin/classes/${classId}/edit`} className={icon} title={t("detail.edit")}>
+          <Link href={`/admin/classes/${classId}/edit`} className={icon}>
             <PencilSimple aria-hidden size={22} />
-            <span className="sr-only">{t("detail.edit")}</span>
+            <IconTip text={t("detail.edit")} />
           </Link>
         </>
       )}

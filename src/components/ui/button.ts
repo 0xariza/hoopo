@@ -32,7 +32,7 @@ export function chipClass(tone: "normal" | "danger" = "normal") {
   }`;
 }
 
-/** A square 44px icon button; give it a name with aria-label or an sr-only label, and a title. */
+/** A square 44px icon button; name it with an IconTip inside (and aria-label when longer). */
 export function iconButtonClass(tone: "main" | "todo" | "normal" | "danger" = "normal") {
   const tones = {
     main: "bg-brand text-white hover:bg-ocean",
@@ -40,5 +40,5 @@ export function iconButtonClass(tone: "main" | "todo" | "normal" | "danger" = "n
     normal: "bg-mist text-brand hover:bg-[#d3eeee]",
     danger: "bg-red-50 text-red-700 hover:bg-red-100",
   };
-  return `relative grid size-11 shrink-0 place-items-center rounded-xl transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${tones[tone]}`;
+  return `group relative grid size-11 shrink-0 place-items-center rounded-xl transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${tones[tone]}`;
 }

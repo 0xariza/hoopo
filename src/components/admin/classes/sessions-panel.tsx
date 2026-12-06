@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import { JoinLink } from "@/components/classroom/join-link";
 import { iconButtonClass } from "@/components/ui/button";
+import { IconTip } from "@/components/ui/icon-tip";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
 import { formatDate, formatNumber, formatTime } from "@/lib/format";
@@ -90,11 +91,11 @@ export function SessionsPanel({
         <section
           key={g.key}
           aria-labelledby={`sessions-${g.key}`}
-          className="overflow-hidden rounded-card border border-hairline bg-white"
+          className="rounded-card border border-hairline bg-white"
         >
           <h2
             id={`sessions-${g.key}`}
-            className="border-b border-mist bg-surface/60 px-5 py-2 font-sans text-sm font-extrabold normal-case tracking-normal text-body"
+            className="rounded-t-card border-b border-mist bg-surface/60 px-5 py-2 font-sans text-sm font-extrabold normal-case tracking-normal text-body"
           >
             {g.title}
           </h2>
@@ -186,7 +187,6 @@ function Row({
   const afterClass = `/admin/sessions/${s.id}`;
   const replace = `/admin/classes/${classId}/makeup?replaces=${s.id}`;
   const time = `${formatTime(s.startsAt, locale)}–${formatTime(s.endsAt, locale)}`;
-  const label = (text: string) => <span className="sr-only">{text}</span>;
 
   const enter = (className: string, text: string) => (
     <JoinLink
@@ -196,22 +196,21 @@ function Row({
       endsAt={s.endsAt}
       open={roomOpen}
       className={className}
-      title={text}
     >
       <VideoCamera aria-hidden size={22} weight="fill" />
-      {label(text)}
+      <IconTip text={text} />
     </JoinLink>
   );
   const board = (className: string) => (
-    <Link href={`/admin/board/${s.id}`} className={className} title={t("detail.board")}>
+    <Link href={`/admin/board/${s.id}`} className={className}>
       <PresentationChart aria-hidden size={22} />
-      {label(t("detail.board"))}
+      <IconTip text={t("detail.board")} />
     </Link>
   );
   const attendance = (className: string, text: string) => (
-    <button type="button" onClick={() => markHeld(s)} className={className} title={text}>
+    <button type="button" onClick={() => markHeld(s)} className={className}>
       <CheckCircle aria-hidden size={22} weight="bold" />
-      {label(text)}
+      <IconTip text={text} />
     </button>
   );
 
@@ -225,19 +224,19 @@ function Row({
           type="button"
           onClick={() => move(s)}
           aria-label={t("detail.moveSession", { title })}
-          title={t("detail.move")}
           className={icon.normal}
         >
           <Clock aria-hidden size={22} />
+          <IconTip text={t("detail.move")} hidden />
         </button>
         <button
           type="button"
           onClick={() => cancel(s)}
           aria-label={t("detail.cancelSessionLabel", { title })}
-          title={t("detail.cancelSession")}
           className={icon.danger}
         >
           <XCircle aria-hidden size={22} />
+          <IconTip text={t("detail.cancelSession")} hidden />
         </button>
       </>
     );
@@ -263,13 +262,9 @@ function Row({
       : t("detail.giveHomework");
     actions = (
       <>
-        <Link
-          href={`${afterClass}?step=homework`}
-          className={s.homework ? icon.normal : icon.main}
-          title={homework}
-        >
+        <Link href={`${afterClass}?step=homework`} className={s.homework ? icon.normal : icon.main}>
           <NotePencil aria-hidden size={22} />
-          {label(homework)}
+          <IconTip text={homework} />
           {s.homework > 0 && (
             <span
               aria-hidden
@@ -279,18 +274,18 @@ function Row({
             </span>
           )}
         </Link>
-        <Link href={afterClass} className={icon.normal} title={t("detail.afterClass")}>
+        <Link href={afterClass} className={icon.normal}>
           <ListChecks aria-hidden size={22} />
-          {label(t("detail.afterClass"))}
+          <IconTip text={t("detail.afterClass")} />
         </Link>
         {board(icon.normal)}
       </>
     );
   } else if (!replaced)
     actions = (
-      <Link href={replace} className={icon.normal} title={t("detail.replace")}>
+      <Link href={replace} className={icon.normal}>
         <CalendarPlus aria-hidden size={22} />
-        {label(t("detail.replace"))}
+        <IconTip text={t("detail.replace")} />
       </Link>
     );
 

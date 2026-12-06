@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useActionState, useState } from "react";
 import { ErrorAlert } from "@/components/ui/alert";
 import { buttonClass, iconButtonClass } from "@/components/ui/button";
+import { IconTip } from "@/components/ui/icon-tip";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -91,7 +92,7 @@ export function Roster({
       {learners.length === 0 ? (
         <p>{t("detail.noLearners")}</p>
       ) : (
-        <ul className="divide-y divide-mist overflow-hidden rounded-card border border-hairline bg-white">
+        <ul className="divide-y divide-mist rounded-card border border-hairline bg-white">
           {learners.map((p) => {
             const due = dues[p.id];
             return (
@@ -133,19 +134,19 @@ export function Roster({
                       type="button"
                       onClick={() => setMoving(p)}
                       aria-label={t("detail.moveLabel", { name: nameOf(p) })}
-                      title={t("detail.moveShort")}
                       className={iconButtonClass()}
                     >
                       <ArrowsLeftRight aria-hidden size={22} />
+                      <IconTip text={t("detail.moveShort")} hidden />
                     </button>
                     <button
                       type="button"
                       onClick={() => setEnding(p)}
                       aria-label={t("detail.endLabel", { name: nameOf(p) })}
-                      title={t("detail.end")}
                       className={iconButtonClass("danger")}
                     >
                       <SignOut aria-hidden size={22} />
+                      <IconTip text={t("detail.end")} hidden />
                     </button>
                   </div>
                 )}
