@@ -40,7 +40,7 @@ import {
   submitReceipt,
 } from "../payments";
 import { listInvoiceRows } from "../reports";
-import { runBillingSweep } from "../sweep";
+import { runBillingSweep, runBillingSweepForAll } from "../sweep";
 
 beforeAll(async () => {
   process.env.UPLOAD_DIR = await mkdtemp(join(tmpdir(), "hoopo-uploads-"));
@@ -381,5 +381,16 @@ describe("the sweep", () => {
     const sms = await db.select().from(smsMessages);
     expect(sms.map((m) => m.kind)).toEqual(["overdue"]);
     expect(sms[0].status).toBe("logged");
+  });
+
+  it("the daily job runs it for every teacher, once per month", async () => {
+    await monthOfSessions();
+    const other = await createUser(db, { phone: "+989120000002", role: "teacher" });
+    await createTeacher(db, other.id);
+    expect(await runBillingSweepForAll(later)).toEqual({ teachers: 2, failed: 0 });
+    await runBillingSweepForAll(later);
+    const rows = await db.select().from(invoices);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ teacherId, status: "draft", period: "1405-08" });
   });
 });

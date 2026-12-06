@@ -32,7 +32,7 @@ SUMS="cd $DIR && sha256sum Caddyfile livekit.yaml 2>/dev/null || true"
 # The checksums are of the files as rendered on the server (below), so an unchanged livekit.yaml
 # keeps its container.
 BEFORE="$("${SSH[@]}" "$SUMS")"
-COPYFILE_DISABLE=1 tar --no-mac-metadata -cf - compose.yaml Caddyfile livekit.yaml backup.sh | "${SSH[@]}" "tar -xf - -C $DIR"
+COPYFILE_DISABLE=1 tar --no-mac-metadata -cf - compose.yaml Caddyfile livekit.yaml backup.sh billing.sh | "${SSH[@]}" "tar -xf - -C $DIR"
 
 echo "→ secrets"
 "${SSH[@]}" bash -s <<EOF
@@ -52,6 +52,7 @@ if [ ! -f .env ]; then
 fi
 grep -q '^TEACHER_PASSWORD=' .env || echo "TEACHER_PASSWORD=\$(openssl rand -hex 4)" >> .env
 grep -q '^POSTGRES_PASSWORD=' .env || echo "POSTGRES_PASSWORD=\$(openssl rand -hex 24)" >> .env
+grep -q '^CRON_SECRET=' .env || echo "CRON_SECRET=\$(openssl rand -hex 32)" >> .env
 grep -q '^APP_TAG=' .env || echo "APP_TAG=" >> .env
 sed -i "s/^CALL_TEST_TAG=.*/CALL_TEST_TAG=$TAG/; s/^APP_TAG=.*/APP_TAG=$APP_TAG/" .env
 EOF

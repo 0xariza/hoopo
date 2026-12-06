@@ -52,6 +52,17 @@ docker stats --no-stream                                # CPU and memory during 
 30 3 * * * cd /opt/molingo && ./backup.sh >> backups/backup.log 2>&1
 ```
 
+Finance runs once a day (last month's invoice drafts on day 1, reminders before and after the due
+date). Add it to the same crontab. Iran has no daylight saving time, so 09:00 Tehran is always
+05:30 UTC; check the server's zone with `date` and use `0 9 * * *` instead if it is already Tehran:
+
+```bash
+30 5 * * * cd /opt/molingo && ./billing.sh >> billing.log 2>&1
+```
+
+Each line of `billing.log` shows how many teachers ran and how many failed (details in
+`docker compose logs app`). Run `./billing.sh` by hand to try it; repeating it changes nothing.
+
 Backups land in `/opt/molingo/backups/{daily,weekly}`. For the off-box copy, install `restic` and put
 `RESTIC_REPOSITORY` and `RESTIC_PASSWORD` in `/opt/molingo/.env` (a domestic target, PLAN §7);
 without them only the local copy is made.
