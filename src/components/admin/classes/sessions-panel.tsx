@@ -4,6 +4,7 @@ import {
   CalendarPlus,
   CheckCircle,
   Clock,
+  ListChecks,
   NotePencil,
   PresentationChart,
   VideoCamera,
@@ -12,10 +13,10 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import { JoinLink } from "@/components/classroom/join-link";
-import { chipClass } from "@/components/ui/button";
+import { iconButtonClass } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
-import { formatNumber } from "@/lib/format";
+import { formatDate, formatNumber, formatTime } from "@/lib/format";
 import { learnerNames } from "@/lib/names";
 import { phaseAt, teacherRoomOpen, type SessionPhase } from "@/lib/session-phase";
 import type { SessionRow } from "@/server/classes/sessions";
@@ -38,9 +39,6 @@ const numberTone: Record<SessionPhase, string> = {
   held: "bg-brand text-white",
   cancelled: "bg-[#edf0f3] text-body/60 line-through",
 };
-
-const rowButton =
-  "inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-brand px-3 text-sm font-bold text-brand transition hover:bg-mist";
 
 /**
  * The class's sessions in three groups: what needs Mona (attendance, homework for the last held
@@ -158,8 +156,12 @@ export function SessionsPanel({
   }
 }
 
-const chip = chipClass();
-const dangerChip = chipClass("danger");
+const icon = {
+  main: iconButtonClass("main"),
+  todo: iconButtonClass("todo"),
+  normal: iconButtonClass(),
+  danger: iconButtonClass("danger"),
+};
 
 function Row({
   classId,
@@ -179,12 +181,14 @@ function Row({
   const t = useTranslations("Admin.classes");
   const locale = useLocale() as Locale;
   const n = (v: number) => formatNumber(v, locale);
-  const { when, markHeld, move, cancel } = useSessionActions();
+  const { markHeld, move, cancel } = useSessionActions();
   const title = s.number ? t("detail.sessionTitle", { n: n(s.number) }) : t("detail.makeup");
   const afterClass = `/admin/sessions/${s.id}`;
   const replace = `/admin/classes/${classId}/makeup?replaces=${s.id}`;
+  const time = `${formatTime(s.startsAt, locale)}–${formatTime(s.endsAt, locale)}`;
+  const label = (text: string) => <span className="sr-only">{text}</span>;
 
-  const enter = (className: string, label: string) => (
+  const enter = (className: string, text: string) => (
     <JoinLink
       href={`/admin/classroom/${s.id}`}
       role="teacher"
@@ -192,109 +196,122 @@ function Row({
       endsAt={s.endsAt}
       open={roomOpen}
       className={className}
+      title={text}
     >
-      <VideoCamera aria-hidden size={18} weight="fill" />
-      {label}
+      <VideoCamera aria-hidden size={22} weight="fill" />
+      {label(text)}
     </JoinLink>
   );
   const board = (className: string) => (
-    <Link href={`/admin/board/${s.id}`} className={className}>
-      <PresentationChart aria-hidden size={18} />
-      {t("detail.board")}
+    <Link href={`/admin/board/${s.id}`} className={className} title={t("detail.board")}>
+      <PresentationChart aria-hidden size={22} />
+      {label(t("detail.board"))}
     </Link>
   );
-  const attendance = (className: string, label: string) => (
-    <button type="button" onClick={() => markHeld(s)} className={className}>
-      <CheckCircle aria-hidden size={18} />
-      {label}
+  const attendance = (className: string, text: string) => (
+    <button type="button" onClick={() => markHeld(s)} className={className} title={text}>
+      <CheckCircle aria-hidden size={22} weight="bold" />
+      {label(text)}
     </button>
   );
-  const mark =
-    "inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-cinnamon-ink px-3 text-sm font-bold text-cinnamon-ink transition hover:bg-cinnamon-soft";
 
   let actions: ReactNode = null;
   if (phase === "upcoming")
     actions = (
       <>
-        {roomOpen ? enter(rowButton, t("detail.enter")) : board(rowButton)}
-        {roomOpen && board(chip)}
+        {roomOpen && enter(icon.main, t("detail.enter"))}
+        {board(icon.normal)}
         <button
           type="button"
           onClick={() => move(s)}
           aria-label={t("detail.moveSession", { title })}
-          className={chip}
+          title={t("detail.move")}
+          className={icon.normal}
         >
-          <Clock aria-hidden size={18} />
-          {t("detail.move")}
+          <Clock aria-hidden size={22} />
         </button>
         <button
           type="button"
           onClick={() => cancel(s)}
           aria-label={t("detail.cancelSessionLabel", { title })}
-          className={dangerChip}
+          title={t("detail.cancelSession")}
+          className={icon.danger}
         >
-          <XCircle aria-hidden size={18} />
-          {t("detail.cancelSession")}
+          <XCircle aria-hidden size={22} />
         </button>
       </>
     );
   else if (phase === "live")
     actions = (
       <>
-        {enter(rowButton, t("detail.enter"))}
-        {attendance(chip, t("detail.sessionFinished"))}
-        {board(chip)}
+        {enter(icon.main, t("detail.enter"))}
+        {attendance(icon.normal, t("detail.sessionFinished"))}
+        {board(icon.normal)}
       </>
     );
   else if (phase === "ended")
     actions = (
       <>
-        {attendance(mark, t("detail.markHeld"))}
-        {roomOpen && enter(chip, t("detail.backToRoom"))}
-        {board(chip)}
+        {attendance(icon.todo, t("detail.markHeld"))}
+        {roomOpen && enter(icon.normal, t("detail.backToRoom"))}
+        {board(icon.normal)}
       </>
     );
-  else if (phase === "held")
+  else if (phase === "held") {
+    const homework = s.homework
+      ? t("detail.homeworkCount", { count: s.homework })
+      : t("detail.giveHomework");
     actions = (
       <>
-        <Link href={`${afterClass}?step=homework`} className={rowButton}>
-          <NotePencil aria-hidden size={18} />
-          {s.homework ? t("detail.homeworkCount", { count: s.homework }) : t("detail.giveHomework")}
+        <Link
+          href={`${afterClass}?step=homework`}
+          className={s.homework ? icon.normal : icon.main}
+          title={homework}
+        >
+          <NotePencil aria-hidden size={22} />
+          {label(homework)}
+          {s.homework > 0 && (
+            <span
+              aria-hidden
+              className="absolute -end-1 -top-1 grid min-w-5 place-items-center rounded-pill bg-brand px-1 text-xs font-bold text-white"
+            >
+              {n(s.homework)}
+            </span>
+          )}
         </Link>
-        <Link href={afterClass} className={chip}>
-          <CheckCircle aria-hidden size={18} />
-          {t("detail.afterClass")}
+        <Link href={afterClass} className={icon.normal} title={t("detail.afterClass")}>
+          <ListChecks aria-hidden size={22} />
+          {label(t("detail.afterClass"))}
         </Link>
-        {board(chip)}
+        {board(icon.normal)}
       </>
     );
-  else if (!replaced)
+  } else if (!replaced)
     actions = (
-      <Link href={replace} className={rowButton}>
-        <CalendarPlus aria-hidden size={18} />
-        {t("detail.replace")}
+      <Link href={replace} className={icon.normal} title={t("detail.replace")}>
+        <CalendarPlus aria-hidden size={22} />
+        {label(t("detail.replace"))}
       </Link>
     );
 
   return (
-    <li className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
+    <li className="flex items-center gap-3 px-4 py-3 sm:px-5">
       <span
         className={`grid size-9 shrink-0 place-items-center rounded-xl font-extrabold ${numberTone[phase]}`}
       >
         {s.number ? n(s.number) : "+"}
       </span>
       <div className="min-w-0 flex-1 leading-snug">
-        <p className="font-bold text-ocean">{when(s)}</p>
+        <p className="font-bold text-ocean">{formatDate(s.startsAt, locale, { year: false })}</p>
         <p className="flex flex-wrap items-center gap-x-2 text-sm">
+          <span className="font-bold text-ocean/80">{time}</span>
           <span className={`rounded-pill px-2 text-xs font-bold ${phaseTone[phase]}`}>
             {t(`detail.phase.${phase}`)}
           </span>
-          {note}
         </p>
+        {note && <p className="text-sm">{note}</p>}
       </div>
-      {actions && (
-        <div className="flex w-full flex-wrap items-center gap-1.5 sm:ps-12">{actions}</div>
-      )}
+      {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
     </li>
   );
 }

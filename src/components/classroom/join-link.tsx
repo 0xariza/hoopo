@@ -15,6 +15,7 @@ export function JoinLink({
   endsAt,
   open,
   className,
+  title,
   children,
 }: {
   href: string;
@@ -23,6 +24,7 @@ export function JoinLink({
   endsAt: Date;
   open: boolean;
   className?: string;
+  title?: string;
   children: ReactNode;
 }) {
   const [isOpen, setOpen] = useState(open);
@@ -49,6 +51,7 @@ export function JoinLink({
       href={href}
       target="_blank"
       className={className}
+      title={title}
       onClick={(e) => {
         e.preventDefault();
         const { availWidth: w, availHeight: h } = window.screen;

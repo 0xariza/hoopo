@@ -193,30 +193,24 @@ async function ClassView({
   return (
     <SessionActionsProvider learners={cls.learners} serverNow={now.getTime()}>
       <BackLink href="/admin/classes" label={t("back")} />
-      <header className="space-y-2">
-        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
-          <span
-            dir="ltr"
-            className="grid size-14 shrink-0 place-items-center rounded-2xl bg-ocean text-xl font-extrabold text-white sm:size-16 sm:text-2xl"
-          >
-            {cls.level}
-          </span>
-          <div className="min-w-0">
-            <h1 className="text-2xl sm:text-4xl">{title}</h1>
-            <div className="mt-1.5 flex flex-wrap gap-1.5 text-sm font-bold">
-              <span className="rounded-pill bg-[#ddf5e8] px-2.5 text-[#14613a]">{stateLabel}</span>
-              <span className="rounded-pill bg-mist px-2.5 text-brand">
-                {t(`type.${cls.type}`)}
-              </span>
-              <span className="rounded-pill bg-mist px-2.5 text-brand">{schedule}</span>
-            </div>
-          </div>
-        </div>
+      <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:gap-x-4">
+        <span
+          dir="ltr"
+          className="row-span-2 grid size-14 shrink-0 place-items-center self-start rounded-2xl bg-ocean text-xl font-extrabold text-white sm:size-16 sm:text-2xl"
+        >
+          {cls.level}
+        </span>
+        <h1 className="min-w-0 text-2xl sm:text-4xl">{title}</h1>
         <ClassActions
           classId={cls.id}
           shareUrl={running ? `${process.env.APP_URL}/j/${cls.id}` : null}
           canEdit={cls.state !== "archived"}
         />
+        <div className="col-span-2 flex flex-wrap gap-1.5 text-sm font-bold">
+          <span className="rounded-pill bg-[#ddf5e8] px-2.5 text-[#14613a]">{stateLabel}</span>
+          <span className="rounded-pill bg-mist px-2.5 text-brand">{t(`type.${cls.type}`)}</span>
+          <span className="rounded-pill bg-mist px-2.5 text-brand">{schedule}</span>
+        </div>
       </header>
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">

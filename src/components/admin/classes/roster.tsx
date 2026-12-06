@@ -4,7 +4,7 @@ import { ArrowsLeftRight, Receipt, SignOut } from "@phosphor-icons/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useActionState, useState } from "react";
 import { ErrorAlert } from "@/components/ui/alert";
-import { buttonClass, chipClass } from "@/components/ui/button";
+import { buttonClass, iconButtonClass } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -30,8 +30,6 @@ export type MoveTarget = {
 };
 
 const initial: ClassFormState = { status: "idle" };
-const chip = chipClass();
-const dangerChip = chipClass("danger");
 
 /**
  * Who's in the class, with what each still owes for a group course (a link to the invoice), and
@@ -97,7 +95,7 @@ export function Roster({
           {learners.map((p) => {
             const due = dues[p.id];
             return (
-              <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
+              <li key={p.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
                 <span
                   aria-hidden="true"
                   className="grid size-10 shrink-0 place-items-center rounded-full bg-cinnamon-soft font-extrabold text-cinnamon-ink"
@@ -111,48 +109,46 @@ export function Roster({
                   >
                     {nameOf(p)}
                   </Link>
-                  <p className="text-sm">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                     {t("detail.since", {
                       date: formatDate(p.since, locale, { weekday: false, year: false }),
                     })}
+                    {due && (
+                      <Link
+                        href={`/admin/finance/invoices/${due.invoiceId}`}
+                        aria-label={t("detail.invoiceLabel", { name: nameOf(p) })}
+                        className={`inline-flex min-h-6 items-center gap-1 rounded-pill px-2 text-xs font-bold ${due.owed ? "bg-cinnamon-soft text-cinnamon-ink" : "bg-[#ddf5e8] text-[#14613a]"}`}
+                      >
+                        <Receipt aria-hidden size={14} />
+                        {due.owed
+                          ? t("detail.owes", { amount: formatToman(due.owed, locale) })
+                          : t("detail.paid")}
+                      </Link>
+                    )}
                   </p>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                  {due && (
-                    <Link
-                      href={`/admin/finance/invoices/${due.invoiceId}`}
-                      aria-label={t("detail.invoiceLabel", { name: nameOf(p) })}
-                      className={`inline-flex min-h-8 items-center gap-1 rounded-pill px-2.5 text-xs font-bold ${due.owed ? "bg-cinnamon-soft text-cinnamon-ink" : "bg-[#ddf5e8] text-[#14613a]"}`}
+                {running && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setMoving(p)}
+                      aria-label={t("detail.moveLabel", { name: nameOf(p) })}
+                      title={t("detail.moveShort")}
+                      className={iconButtonClass()}
                     >
-                      <Receipt aria-hidden size={14} />
-                      {due.owed
-                        ? t("detail.owes", { amount: formatToman(due.owed, locale) })
-                        : t("detail.paid")}
-                    </Link>
-                  )}
-                  {running && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setMoving(p)}
-                        aria-label={t("detail.moveLabel", { name: nameOf(p) })}
-                        className={chip}
-                      >
-                        <ArrowsLeftRight aria-hidden size={18} />
-                        {t("detail.moveShort")}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEnding(p)}
-                        aria-label={t("detail.endLabel", { name: nameOf(p) })}
-                        className={dangerChip}
-                      >
-                        <SignOut aria-hidden size={18} />
-                        {t("detail.end")}
-                      </button>
-                    </>
-                  )}
-                </div>
+                      <ArrowsLeftRight aria-hidden size={22} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEnding(p)}
+                      aria-label={t("detail.endLabel", { name: nameOf(p) })}
+                      title={t("detail.end")}
+                      className={iconButtonClass("danger")}
+                    >
+                      <SignOut aria-hidden size={22} />
+                    </button>
+                  </div>
+                )}
               </li>
             );
           })}

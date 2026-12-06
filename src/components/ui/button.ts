@@ -31,3 +31,14 @@ export function chipClass(tone: "normal" | "danger" = "normal") {
     tone === "danger" ? "text-red-700 hover:bg-red-50" : "text-brand hover:bg-mist"
   }`;
 }
+
+/** A square 44px icon button; give it a name with aria-label or an sr-only label, and a title. */
+export function iconButtonClass(tone: "main" | "todo" | "normal" | "danger" = "normal") {
+  const tones = {
+    main: "bg-brand text-white hover:bg-ocean",
+    todo: "bg-cinnamon text-navy hover:bg-cinnamon-ink hover:text-white",
+    normal: "bg-mist text-brand hover:bg-[#d3eeee]",
+    danger: "bg-red-50 text-red-700 hover:bg-red-100",
+  };
+  return `relative grid size-11 shrink-0 place-items-center rounded-xl transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${tones[tone]}`;
+}
