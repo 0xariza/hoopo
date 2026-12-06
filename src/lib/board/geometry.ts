@@ -293,3 +293,50 @@ export function inLasso(i: BoardItem, poly: Point[]) {
   const inside = pts.filter((p) => inPolygon(placed(i, p), poly)).length;
   return inside * 2 >= pts.length && inside > 0;
 }
+
+/**
+ * The eraser at world point w, as in note apps: a pen or highlighter line loses only the part
+ * under the eraser and may fall into pieces (new ids from `newId`); a shape goes whole; anything
+ * else stays. Null when the item is untouched.
+ */
+export function eraseAt(
+  i: BoardItem,
+  w: Point,
+  reach: number,
+  newId: () => string,
+): BoardItem[] | null {
+  if (!inkNear(i, w, reach)) return null;
+  if (i.kind !== "stroke") return [];
+  const t = xf(i),
+    c = centerOf(baseBox(i));
+  // Into the line's own space, where its points are.
+  const q = rotateAround([w[0] - t.tx, w[1] - t.ty], c, (-t.rot * Math.PI) / 180);
+  const p: Point = [c[0] + (q[0] - c[0]) / t.sc, c[1] + (q[1] - c[1]) / t.sc];
+  const r = reach / t.sc + i.size / 2;
+  // Points close enough together that the eraser can't slip between two of them.
+  const step = Math.max(r / 2, 0.5);
+  const pts: Point[] = [i.pts[0]];
+  for (let k = 1; k < i.pts.length && pts.length < 5000; k++) {
+    const [a, b] = [i.pts[k - 1], i.pts[k]];
+    const n = Math.min(50, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    for (let j = 1; j <= n; j++)
+      pts.push([a[0] + ((b[0] - a[0]) * j) / n, a[1] + ((b[1] - a[1]) * j) / n]);
+  }
+  const pieces: Point[][] = [[]];
+  for (const pt of pts) {
+    if (Math.hypot(pt[0] - p[0], pt[1] - p[1]) <= r) {
+      if (pieces.at(-1)!.length) pieces.push([]);
+    } else pieces.at(-1)!.push(pt);
+  }
+  // Each piece keeps the line's look and its transform, so it stays exactly where it was. The
+  // transform turns around the centre of the item's own box, so a piece carries a corrected move.
+  return pieces
+    .filter((pp) => pp.length > 1)
+    .map((pp) => {
+      const piece = { ...i, id: newId(), pts: pp.slice(0, 5000) };
+      const c2 = centerOf(baseBox(piece));
+      // Where the piece's own centre lands under the original transform, minus where it is.
+      const at = placed(i, c2);
+      return { ...piece, tx: at[0] - c2[0], ty: at[1] - c2[1] };
+    });
+}

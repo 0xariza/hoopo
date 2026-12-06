@@ -41,6 +41,7 @@ import {
   bbox,
   centerOf,
   clampZoom,
+  eraseAt,
   cssTransform,
   fitBox,
   freeSpot,
@@ -197,7 +198,7 @@ export function Board({
     access === "all"
       ? ["select", "lasso", "hand", "pen", "highlighter", "eraser"]
       : access === "ink"
-        ? ["hand", "pen", "highlighter"]
+        ? ["hand", "pen", "highlighter", "eraser"]
         : [];
 
   const say = (text: string) => {
@@ -291,9 +292,18 @@ export function Board({
       });
     } else if (access === "ink") {
       const added = next.filter((i) => !base.some((j) => j.id === i.id));
+      // Only their own marks can go (the eraser checks that too).
+      const removed = base
+        .filter((i) => own.includes(i.id) && !next.some((j) => j.id === i.id))
+        .map((i) => i.id);
+      removed.forEach((id) => onRemove?.(id));
       added.forEach((i) => onAdd?.(i));
       setMine((m) => [...m.filter((i) => !known.has(i.id)), ...added]);
-      setOwn((o) => [...o.slice(-49), ...added.map((i) => i.id)]);
+      setGone((g) => [...g, ...removed]);
+      setOwn((o) => [
+        ...o.filter((id) => !removed.includes(id)).slice(-49),
+        ...added.map((i) => i.id),
+      ]);
     }
   };
   const doUndo = () => {
@@ -504,7 +514,7 @@ export function Board({
     }
     if (tool === "eraser") {
       drag.current = { mode: "erase", before: items };
-      erase(items, w);
+      erase(items, w, items);
       return;
     }
     if (tool === "lasso" && shownLoop && inPolygon(w, shownLoop)) {
@@ -571,9 +581,17 @@ export function Board({
     }
   };
 
-  const erase = (from: BoardItem[], w: Point) => {
-    const left = from.filter((i) => !inkNear(i, w, 14 / cam.z));
-    if (left.length !== from.length) setWorking(left);
+  /** Rubs out what is under the eraser; a learner only rubs out their own marks. */
+  const erase = (from: BoardItem[], w: Point, before: BoardItem[]) => {
+    let changed = false;
+    const left = from.flatMap((i) => {
+      if (access === "ink" && !own.includes(i.id) && before.some((j) => j.id === i.id)) return [i];
+      const out = eraseAt(i, w, 14 / cam.z, newId);
+      if (!out) return [i];
+      changed = true;
+      return out;
+    });
+    if (changed) setWorking(left);
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -605,7 +623,7 @@ export function Board({
     } else if (d.mode === "lasso") {
       setLasso((l) => (l ? [...l, w] : l));
     } else if (d.mode === "erase") {
-      erase(working ?? d.before, w);
+      erase(working ?? d.before, w, d.before);
     } else if (d.mode === "frame" || d.mode === "frameSize") {
       const dx = w[0] - d.start[0],
         dy = w[1] - d.start[1];

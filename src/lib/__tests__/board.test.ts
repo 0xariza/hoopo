@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   bbox,
+  eraseAt,
+  placed,
   fitBox,
   freeSpot,
   inkNear,
@@ -235,5 +237,75 @@ describe("the lasso", () => {
   it("picks a picture by its centre", () => {
     expect(inLasso({ ...image, w: 8, h: 8, x: 1, y: 1 }, square)).toBe(true);
     expect(inLasso(image, square)).toBe(false);
+  });
+});
+
+describe("the eraser", () => {
+  const pen = (pts: [number, number][]): BoardItem => ({
+    id: "s",
+    kind: "stroke",
+    pts,
+    color: "#1b2540",
+    size: 2,
+    op: 1,
+  });
+  let n = 0;
+  const id = () => `n${++n}`;
+
+  it("cuts a line in two where it passes", () => {
+    const pieces = eraseAt(
+      pen([
+        [0, 0],
+        [100, 0],
+      ]),
+      [50, 0],
+      5,
+      id,
+    )!;
+    expect(pieces).toHaveLength(2);
+    const ends = pieces.map((piece) => (piece.kind === "stroke" ? piece.pts : []));
+    expect(ends[0][0]).toEqual([0, 0]);
+    expect(ends[1].at(-1)).toEqual([100, 0]);
+  });
+
+  it("leaves a line alone away from it, and takes a shape whole", () => {
+    expect(
+      eraseAt(
+        pen([
+          [0, 0],
+          [100, 0],
+        ]),
+        [50, 40],
+        5,
+        id,
+      ),
+    ).toBeNull();
+    expect(eraseAt(line("x", [0, 0], [100, 0]), [50, 0], 5, id)).toEqual([]);
+  });
+
+  it("keeps the pieces of a moved, scaled and turned line where they were", () => {
+    const s = transformAbout(
+      moveBy(
+        pen([
+          [0, 0],
+          [100, 0],
+          [100, 60],
+        ]),
+        30,
+        20,
+      ),
+      [0, 0],
+      2,
+      0.7,
+    );
+    const hit = placed(s, [50, 0]);
+    const pieces = eraseAt(s, hit, 4, id)!;
+    expect(pieces).toHaveLength(2);
+    const last = pieces[1];
+    if (last.kind !== "stroke") throw new Error("stroke");
+    const end = placed(last, last.pts.at(-1)!);
+    const want = placed(s, [100, 60]);
+    near(end[0], want[0]);
+    near(end[1], want[1]);
   });
 });
