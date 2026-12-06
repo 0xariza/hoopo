@@ -10,14 +10,19 @@ rows of day + typed start time, and a start date picked from a calendar that onl
 (Persian calendar in Persian, Gregorian in English). The path step picks one of her complete sources
 at the class's level and lets her untick stations, change their sessions or add class-only stations.
 The app generates every session, shows the last one, and links sessions to stations in order.
-A class page shows a "Class path" card; `/admin/classes/[id]/path` adds or edits the path (stations
+A class page's "Path" tab shows a "Class path" card; `/admin/classes/[id]/path` adds or edits the path (stations
 with held sessions are locked; upcoming sessions move on their own).
 
 `/admin/classes` opens with stat tiles, two charts and class cards (the whole card opens the class; a
-quiet "Add learner" button opens a searchable picker). The class page lists sessions (cancel before a
-session starts; mark it held with attendance — present, absent (charged), excused (not charged) —
-once it has started), learners (add with search, move to another class with free seats, end a place),
-details and past learners. A make-up session is added by hand on `/admin/classes/[id]/makeup`, with
+quiet "Add learner" button opens a searchable picker). The class page has a navy "next step" card (progress and the one
+thing to do now: enter the room from 10 minutes before the start, mark attendance, give homework for
+the last held session, or prepare the next board), the details, and four tabs: Sessions (grouped into
+"Needs you", "Upcoming" and "Past"; each row has one button for its state and a "⋮" menu with the
+rest: cancel or change the time before a session starts; mark attendance — present, absent
+(charged), excused (not charged) — once it has started), Learners (add with search; each learner's
+"⋮" menu moves them to another class with free seats or ends their place after a confirmation; past
+learners), Path and Money. The class's own "⋮" menu holds copy link, add session, edit, continue
+with next course and archive. A make-up session is added by hand on `/admin/classes/[id]/makeup`, with
 a clash check against all of Mona's sessions. "Continue with next course" unlocks once no session is
 left to run. There is no waitlist: a full class takes nobody. Students never reach these pages.
 
@@ -84,7 +89,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 
 **Steps:**
 
-1. With a full group class, open its page - expect: "The class is full. Raise its capacity in Edit
+1. With a full group class, open its page's Learners tab - expect: "The class is full. Raise its capacity in Edit
    class to add more." and no search box - expect: the card on `/en/admin/classes` says "Class is
    full"
 
@@ -94,9 +99,10 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 
 **Steps:**
 
-1. On a class page, press "Cancel" on session 1, type a reason, press "Cancel session" - expect:
+1. On a class page, open session 1's "⋮" menu, press "Cancel session", type a reason, press
+   "Cancel session" - expect:
    session 1 shows "Cancelled" and "Cancelled by you: “…” · not charged"
-2. Press "Add replacement" - expect: the make-up page with "Session 1 · cancelled" chosen
+2. Press "Add replacement" on the cancelled session - expect: the make-up page with "Session 1 · cancelled" chosen
 3. Pick a day and type a time that overlaps the class - expect: "Clashes with …"; change the time to a
    free one - expect: "You're free: …"; press "Add make-up session" - expect: back on the class page
    with "Make-up for session 1" - expect: session 1 no longer offers "Add replacement"
@@ -109,7 +115,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 
 1. With a class whose first session has ended and two learners, open the class page - expect: session
    1 shows "Needs confirming"
-2. Press "Mark as held", set the second learner to "Excused" - expect: "Charged for this session: 1 of
+2. Press "Mark attendance" on session 1, set the second learner to "Excused" - expect: "Charged for this session: 1 of
    2"; press "Confirm: session held" - expect: "1 present · 0 absent (charged) · 1 excused"
 
 #### 1.8. move-learner-to-another-class
@@ -118,8 +124,9 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 
 **Steps:**
 
-1. With Sara in class A and a class B with a free seat, press "Move Sara to another class", pick B,
-   press "Confirm move" - expect: Sara is no longer in A's learners - expect: her profile's Classes
+1. With Sara in class A and a class B with a free seat, open the Learners tab, open Sara's "⋮"
+   menu, press "Move to another class", pick B, press "Confirm move" - expect: Sara is no longer in
+   A's learners - expect: her profile's Classes
    card shows B "In class" and A "Ended"
 
 #### 1.9. next-course-only-after-the-last-session
@@ -128,9 +135,9 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 
 **Steps:**
 
-1. On a running class - expect: "Continue with next course" is disabled with "Unlocks after the last
+1. On a running class, open the class's "⋮" menu - expect: "Continue with next course" is disabled with "Unlocks after the last
    session (…)"
-2. With every session held - expect: it's a link; follow it - expect: "Continue with next course" form
+2. With every session held - expect: it's a link on the top card; follow it - expect: "Continue with next course" form
    with the level one higher and the same learners; press "Create class" - expect: the new class page
    with the same learners
 
@@ -158,10 +165,10 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 **Steps:**
 
 1. With a 12-session class and a complete A2 source "English File A2" (Daily life, Shopping, My last
-   weekend; two sessions each), open the class page - expect: the empty "Class path" card
+   weekend; two sessions each), open the class page's Path tab - expect: the empty "Class path" card
 2. Press "Add a path" - expect: the "Add a path" heading - expect: the source is chosen - expect:
    "Sessions 5–6" for the third station
 3. Untick "Shopping", press "One session more" on "My last weekend" - expect: "Sessions 3–5"; press
    "Create path" - expect: "Saved; upcoming sessions moved."
-4. Open the class page - expect: the card lists "Daily life" (Sessions 1–2) and "My last weekend"
+4. Open the class page's Path tab - expect: the card lists "Daily life" (Sessions 1–2) and "My last weekend"
    (Sessions 3–5), not "Shopping"

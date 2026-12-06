@@ -19,6 +19,7 @@ test.describe("Classes", () => {
     await login(page, ADMIN.local, PASSWORD);
     await expect(page).toHaveURL(/\/en\/admin$/);
     await page.goto(`/en/admin/classes/${cls.id}`);
+    await page.getByRole("tab", { name: t.detail.learners }).click();
     await expect(page.getByText(t.detail.full)).toBeVisible();
     await expect(page.getByRole("combobox", { name: t.detail.addLearner })).toHaveCount(0);
 

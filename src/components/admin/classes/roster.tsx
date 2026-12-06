@@ -1,7 +1,9 @@
 "use client";
 
+import { ArrowsLeftRight, Receipt, SignOut, UserCircle } from "@phosphor-icons/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useActionState, useState } from "react";
+import { ActionMenu, MenuSeparator, MenuText, menuItemClass } from "@/components/ui/action-menu";
 import { ErrorAlert } from "@/components/ui/alert";
 import { buttonClass } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -9,7 +11,7 @@ import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate, formatNumber, formatToman } from "@/lib/format";
 import { learnerNames } from "@/lib/names";
 import {
   endEnrollmentAction,
@@ -29,10 +31,11 @@ export type MoveTarget = {
 };
 
 const initial: ClassFormState = { status: "idle" };
-const rowButton =
-  "min-h-10 rounded-pill border border-line/50 px-3.5 text-sm font-bold hover:border-brand";
 
-/** Who's in the class: end a place, move someone, or add a learner while seats are free. */
+/**
+ * Who's in the class, with what each still owes for a group course. Each learner's "⋮" menu holds
+ * their page, their invoice, moving them and ending their place (asked once before it happens).
+ */
 export function Roster({
   classId,
   className,
@@ -43,6 +46,7 @@ export function Roster({
   candidates,
   targets,
   credits,
+  dues,
 }: {
   classId: string;
   className: string;
@@ -54,104 +58,132 @@ export function Roster({
   targets: MoveTarget[];
   /** Per group learner: what they paid and the credit we suggest when they leave. */
   credits: Record<string, { paid: number; suggested: number; remaining: number; total: number }>;
+  /** Per group learner: their issued course invoice and what is left on it. */
+  dues: Record<string, { invoiceId: string; owed: number }>;
 }) {
   const t = useTranslations("Admin.classes");
   const locale = useLocale() as Locale;
   const n = (v: number) => formatNumber(v, locale);
   const [moving, setMoving] = useState<Person | null>(null);
+  const [ending, setEnding] = useState<Person | null>(null);
   const nameOf = (p: Person) => learnerNames(p, locale).primary;
+  const item = menuItemClass();
 
   return (
-    <section
-      aria-labelledby="roster-title"
-      className="space-y-4 rounded-card border border-hairline bg-white p-6"
-    >
-      <div className="flex items-center justify-between gap-2">
+    <section aria-labelledby="roster-title" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2
           id="roster-title"
           className="font-sans text-lg font-extrabold normal-case tracking-normal"
         >
-          {t("detail.learners")}
-        </h2>
-        <strong className="text-ocean">
           {t("detail.seats", { taken: n(learners.length), capacity: n(capacity) })}
-        </strong>
+        </h2>
+        {running && !canAdd && <p className="text-sm">{t("detail.full")}</p>}
       </div>
-      <div aria-hidden="true" className="flex gap-1">
-        {Array.from({ length: capacity }, (_, i) => (
-          <span
-            key={i}
-            className={`h-2.5 flex-1 rounded-sm ${i < learners.length ? "bg-brand" : "bg-mist"}`}
+      {running && canAdd && (
+        <div className="rounded-card border border-hairline bg-white p-4">
+          <AddLearnerPicker
+            classId={classId}
+            candidates={candidates}
+            inClass={learners.map((l) => l.id)}
           />
-        ))}
-      </div>
+          <p className="mt-2 text-sm">{t("detail.addHint")}</p>
+        </div>
+      )}
       {learners.length === 0 ? (
         <p>{t("detail.noLearners")}</p>
       ) : (
-        <ul className="divide-y divide-mist">
-          {learners.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
-              <span
-                aria-hidden="true"
-                className="grid size-10 shrink-0 place-items-center rounded-full bg-mist font-extrabold text-brand"
-              >
-                {nameOf(p).slice(0, 1)}
-              </span>
-              <div className="min-w-0 flex-1 leading-snug">
-                <Link
-                  href={`/admin/students/${p.id}`}
-                  className="font-bold text-ocean hover:underline"
+        <ul className="divide-y divide-mist overflow-hidden rounded-card border border-hairline bg-white">
+          {learners.map((p) => {
+            const due = dues[p.id];
+            return (
+              <li key={p.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
+                <span
+                  aria-hidden="true"
+                  className="grid size-10 shrink-0 place-items-center rounded-full bg-cinnamon-soft font-extrabold text-cinnamon-ink"
                 >
-                  {nameOf(p)}
-                </Link>
-                <p className="text-sm">
-                  {t("detail.since", {
-                    date: formatDate(p.since, locale, { weekday: false, year: false }),
-                  })}
-                </p>
-              </div>
-              {running && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setMoving(p)}
-                    aria-label={t("detail.moveLabel", { name: nameOf(p) })}
-                    className={rowButton}
+                  {nameOf(p).slice(0, 1)}
+                </span>
+                <div className="min-w-0 flex-1 leading-snug">
+                  <Link
+                    href={`/admin/students/${p.id}`}
+                    className="font-bold text-ocean hover:underline"
                   >
-                    {t("detail.move")}
-                  </button>
-                  <form action={endEnrollmentAction}>
-                    <input type="hidden" name="classId" value={classId} />
-                    <input type="hidden" name="studentId" value={p.id} />
-                    <button
-                      type="submit"
-                      aria-label={t("detail.endLabel", { name: nameOf(p) })}
-                      className={rowButton}
-                    >
-                      {t("detail.end")}
-                    </button>
-                  </form>
-                </>
-              )}
-            </li>
-          ))}
+                    {nameOf(p)}
+                  </Link>
+                  <p className="text-sm">
+                    {t("detail.since", {
+                      date: formatDate(p.since, locale, { weekday: false, year: false }),
+                    })}
+                  </p>
+                </div>
+                {due && (
+                  <span
+                    className={`shrink-0 rounded-pill px-2.5 text-xs font-bold ${due.owed ? "bg-cinnamon-soft text-cinnamon-ink" : "bg-[#ddf5e8] text-[#14613a]"}`}
+                  >
+                    {due.owed
+                      ? t("detail.owes", { amount: formatToman(due.owed, locale) })
+                      : t("detail.paid")}
+                  </span>
+                )}
+                <ActionMenu
+                  label={t("detail.learnerActions", { name: nameOf(p) })}
+                  title={nameOf(p)}
+                >
+                  {(close) => (
+                    <>
+                      <li>
+                        <Link href={`/admin/students/${p.id}`} className={item}>
+                          <UserCircle aria-hidden size={22} className="text-brand" />
+                          <MenuText label={t("detail.learnerPage")} />
+                        </Link>
+                      </li>
+                      {due && (
+                        <li>
+                          <Link href={`/admin/finance/invoices/${due.invoiceId}`} className={item}>
+                            <Receipt aria-hidden size={22} className="text-brand" />
+                            <MenuText label={t("detail.invoice")} />
+                          </Link>
+                        </li>
+                      )}
+                      {running && (
+                        <>
+                          <li>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                close();
+                                setMoving(p);
+                              }}
+                              className={item}
+                            >
+                              <ArrowsLeftRight aria-hidden size={22} className="text-brand" />
+                              <MenuText label={t("detail.moveLearner")} />
+                            </button>
+                          </li>
+                          <MenuSeparator />
+                          <li>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                close();
+                                setEnding(p);
+                              }}
+                              className={menuItemClass("danger")}
+                            >
+                              <SignOut aria-hidden size={22} />
+                              <MenuText label={t("detail.endPlace")} />
+                            </button>
+                          </li>
+                        </>
+                      )}
+                    </>
+                  )}
+                </ActionMenu>
+              </li>
+            );
+          })}
         </ul>
-      )}
-      {running && (
-        <div className="border-t border-mist pt-4">
-          {canAdd ? (
-            <>
-              <AddLearnerPicker
-                classId={classId}
-                candidates={candidates}
-                inClass={learners.map((l) => l.id)}
-              />
-              <p className="mt-2 text-sm">{t("detail.addHint")}</p>
-            </>
-          ) : (
-            <p className="rounded-2xl bg-surface px-4 py-3 text-sm">{t("detail.full")}</p>
-          )}
-        </div>
       )}
       {moving && (
         <MoveDialog
@@ -164,7 +196,54 @@ export function Roster({
           onClose={() => setMoving(null)}
         />
       )}
+      {ending && (
+        <EndDialog
+          classId={classId}
+          person={ending}
+          name={nameOf(ending)}
+          onClose={() => setEnding(null)}
+        />
+      )}
     </section>
+  );
+}
+
+function EndDialog({
+  classId,
+  person,
+  name,
+  onClose,
+}: {
+  classId: string;
+  person: Person;
+  name: string;
+  onClose: () => void;
+}) {
+  const t = useTranslations("Admin.classes");
+  return (
+    <Modal
+      title={t("end.title", { name })}
+      description={t("end.lead")}
+      closeLabel={t("close")}
+      onClose={onClose}
+    >
+      <form
+        action={async (form) => {
+          await endEnrollmentAction(form);
+          onClose();
+        }}
+        className="flex flex-wrap justify-end gap-3 border-t border-mist pt-4"
+      >
+        <input type="hidden" name="classId" value={classId} />
+        <input type="hidden" name="studentId" value={person.id} />
+        <button type="button" onClick={onClose} className={buttonClass("ghost")}>
+          {t("end.keep")}
+        </button>
+        <SubmitButton pendingLabel={t("end.saving")} variant="danger" className="w-full sm:w-auto">
+          {t("end.confirm")}
+        </SubmitButton>
+      </form>
+    </Modal>
   );
 }
 

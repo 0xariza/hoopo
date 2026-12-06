@@ -6,7 +6,7 @@ const t = messages.en.Admin.classes;
 
 test.describe("Classes", () => {
   test("cancel-session-and-add-make-up", async ({ page, seedTeaching, createClass }) => {
-    // 1. On a class page, cancel session 1 with a reason
+    // 1. On a class page, cancel session 1 from its menu with a reason
     const { teacherId, saraId } = await seedTeaching();
     const cls = await createClass({
       teacherId,
@@ -20,15 +20,23 @@ test.describe("Classes", () => {
     await login(page, ADMIN.local, PASSWORD);
     await expect(page).toHaveURL(/\/en\/admin$/);
     await page.goto(`/en/admin/classes/${cls.id}`);
-    const first = page.getByRole("main").getByRole("listitem").first();
-    await first.getByRole("button", { name: t.detail.cancel }).click();
+    await page
+      .getByRole("button", { name: t.detail.sessionActions.replace("{title}", "Session 1") })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: new RegExp(`^${t.detail.cancelSession}`) })
+      .click();
     await page.getByRole("textbox", { name: t.cancel.reason }).fill("Holiday");
     await page.getByRole("dialog").getByRole("button", { name: t.cancel.confirm }).click();
-    await expect(first).toContainText(t.detail.phase.cancelled);
-    await expect(first).toContainText("Cancelled by you: “Holiday” · not charged");
+    const cancelled = page
+      .getByRole("main")
+      .getByRole("listitem")
+      .filter({ hasText: t.detail.phase.cancelled });
+    await expect(cancelled).toContainText("Cancelled by you: “Holiday” · not charged");
 
-    // 2. Press "Add replacement"
-    await first.getByRole("link", { name: t.detail.replace }).click();
+    // 2. Press "Add replacement" on the cancelled session
+    await cancelled.getByRole("link", { name: t.detail.replace }).click();
     await expect(page.getByRole("heading", { name: t.makeup.title })).toBeVisible();
     await expect(
       page.getByRole("combobox", { name: new RegExp(`^${t.makeup.replaces}`) }),

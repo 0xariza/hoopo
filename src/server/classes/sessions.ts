@@ -17,6 +17,7 @@ import {
 } from "@/db/schema";
 import { fromTehranTime, tehranDateKey } from "@/lib/format";
 import { formatClock, parseClock, type Weekday } from "@/lib/schedule";
+import { sessionPhase, type SessionPhase } from "@/lib/session-phase";
 import type { CefrLevel, ClassState } from "./classes";
 import { LEVEL_CHECK_MINUTES } from "../funnel/constants";
 import { minutesInRoom } from "../live/attendance";
@@ -24,23 +25,7 @@ import { findClash, isOverlapError, type ClashWith } from "./clash";
 
 export type AttendanceStatus = (typeof attendanceStatusEnum.enumValues)[number];
 
-/**
- * Where a session stands right now:
- * - `upcoming`: hasn't started (can be cancelled)
- * - `live`: on now (Mona can enter the room, then mark it held)
- * - `ended`: over but not confirmed yet
- * - `held` / `cancelled`
- */
-export type SessionPhase = "upcoming" | "live" | "ended" | "held" | "cancelled";
-
-export function sessionPhase(
-  s: { status: "scheduled" | "held" | "cancelled"; startsAt: Date; endsAt: Date },
-  now: Date,
-): SessionPhase {
-  if (s.status !== "scheduled") return s.status;
-  if (now < s.startsAt) return "upcoming";
-  return now < s.endsAt ? "live" : "ended";
-}
+export { sessionPhase, type SessionPhase } from "@/lib/session-phase";
 
 type Person = { id: string; fullNameFa: string; fullNameEn: string | null };
 

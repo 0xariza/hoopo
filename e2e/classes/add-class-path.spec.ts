@@ -6,7 +6,7 @@ const t = messages.en.Admin.paths;
 
 test.describe("Classes", () => {
   test("add-class-path", async ({ page, seedTeaching, createClass, createSource }) => {
-    // 1. With a class of 12 sessions and a complete A2 source, open the class page
+    // 1. With a class of 12 sessions and a complete A2 source, open the class page's Path tab
     const { teacherId } = await seedTeaching();
     const cls = await createClass({
       teacherId,
@@ -24,6 +24,7 @@ test.describe("Classes", () => {
     await login(page, ADMIN.local, PASSWORD);
     await expect(page).toHaveURL(/\/en\/admin$/);
     await page.goto(`/en/admin/classes/${cls.id}`);
+    await page.getByRole("tab", { name: messages.en.Admin.classes.detail.tabPath }).click();
     await expect(page.getByText(t.page.cardEmpty)).toBeVisible();
 
     // 2. Press "Add a path" - the source is chosen with its three stations
@@ -39,8 +40,8 @@ test.describe("Classes", () => {
     await page.getByRole("button", { name: t.page.create }).click();
     await expect(page.getByRole("main").getByRole("status")).toHaveText(t.page.saved);
 
-    // 4. Back on the class page - the card lists the two stations with their sessions
-    await page.goto(`/en/admin/classes/${cls.id}`);
+    // 4. Back on the class page's Path tab - the card lists the two stations with their sessions
+    await page.goto(`/en/admin/classes/${cls.id}?tab=path`);
     const card = page.getByRole("region", { name: t.page.card });
     await expect(card.getByText("Daily life")).toBeVisible();
     await expect(card.getByText("Sessions 1–2")).toBeVisible();

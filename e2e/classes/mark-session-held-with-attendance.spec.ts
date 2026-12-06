@@ -29,7 +29,7 @@ test.describe("Classes", () => {
     const first = page.getByRole("main").getByRole("listitem").first();
     await expect(first).toContainText(t.detail.phase.ended);
 
-    // 2. Press "Mark as held", set Arash to "Excused", confirm
+    // 2. Press "Mark attendance" on the session, set Arash to "Excused", confirm
     await first.getByRole("button", { name: t.detail.markHeld }).click();
     const dialog = page.getByRole("dialog");
     await dialog

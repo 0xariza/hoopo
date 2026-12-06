@@ -13,7 +13,7 @@ test.describe("Classes", () => {
     seedTeaching,
     createClass,
   }) => {
-    // 1. On a running class
+    // 1. On a running class, the class menu shows "Continue with next course" switched off
     const { teacherId, saraId } = await seedTeaching();
     const cls = await createClass({
       teacherId,
@@ -26,9 +26,15 @@ test.describe("Classes", () => {
     await expect(page).toHaveURL(/\/en\/admin$/);
     await page.goto(`/en/admin/classes/${cls.id}`);
     await expect(page.getByRole("link", { name: t.detail.next })).toHaveCount(0);
-    await expect(page.getByText(/^Unlocks after the last session \(/)).toBeVisible();
+    await page.getByRole("button", { name: t.detail.classActions }).click();
+    const menu = page.getByRole("dialog");
+    await expect(
+      menu.getByRole("button", { name: new RegExp(`^${t.detail.next}`) }),
+    ).toBeDisabled();
+    await expect(menu.getByText(/^Unlocks after the last session \(/)).toBeVisible();
+    await page.keyboard.press("Escape");
 
-    // 2. With every session held, follow "Continue with next course" and create it
+    // 2. With every session held, follow "Continue with next course" on the top card and create it
     await db
       .update(sessions)
       .set({ status: "held", heldAt: new Date() })
