@@ -15,7 +15,7 @@ const transform = {
   sc: z.number().finite().min(0.01).max(1000).optional(),
   rot: num.optional(),
 };
-const itemId = z.string().regex(/^[\w-]{1,40}$/);
+export const itemId = z.string().regex(/^[\w-]{1,40}$/);
 
 export const strokeItem = z.object({
   id: itemId,

@@ -258,3 +258,38 @@ export function zoomAt(cam: Camera, p: Point, k: number): Camera {
   const z = clampZoom(cam.z * k);
   return { x: p[0] - ((p[0] - cam.x) * z) / cam.z, y: p[1] - ((p[1] - cam.y) * z) / cam.z, z };
 }
+
+/** Where a point of the item's own space lands on the board, after the item's transform. */
+export function placed(i: BoardItem, p: Point): Point {
+  const t = xf(i),
+    c = centerOf(baseBox(i));
+  const q = rotateAround(
+    [c[0] + (p[0] - c[0]) * t.sc, c[1] + (p[1] - c[1]) * t.sc],
+    c,
+    (t.rot * Math.PI) / 180,
+  );
+  return [q[0] + t.tx, q[1] + t.ty];
+}
+
+/** Scales by k and rotates by rad around c: how a lasso loop follows the things it holds. */
+export const pointAbout = (p: Point, c: Point, k: number, rad: number): Point =>
+  rotateAround([c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k], c, rad);
+
+/**
+ * Whether the lasso loop holds the item, as in a note-taking app: ink counts when most of its
+ * line is inside the loop, anything else when its centre is.
+ */
+export function inLasso(i: BoardItem, poly: Point[]) {
+  if (i.kind !== "stroke" && i.kind !== "shape") return inPolygon(centerOf(bbox(i)), poly);
+  let pts = inkPoints(i);
+  // A straight line has only its two ends: check points along it too.
+  if (pts.length === 2) {
+    const [a, b] = pts;
+    pts = Array.from({ length: 9 }, (_, k): Point => [
+      a[0] + ((b[0] - a[0]) * k) / 8,
+      a[1] + ((b[1] - a[1]) * k) / 8,
+    ]);
+  }
+  const inside = pts.filter((p) => inPolygon(placed(i, p), poly)).length;
+  return inside * 2 >= pts.length && inside > 0;
+}

@@ -2739,8 +2739,11 @@
       "canWrite": "زبان‌آموزها بتوانند بنویسند",
       "following": "دنبال کردن دید {name}",
       "youCanWrite": "می‌توانید روی تخته بنویسید",
-      "waiting": "در حال آوردن تخته…"
+      "waiting": "در حال آوردن تخته…",
+      "saveFailed": "تخته ذخیره نشد. اتصال را بررسی کنید."
     },
-    "zoomValue": "{value, number, percent}"
+    "zoomValue": "{value, number, percent}",
+    "retry": "دوباره امتحان کنید",
+    "undoMine": "برگرداندن آخرین نوشته‌ی من"
   }
 }
