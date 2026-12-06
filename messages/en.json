@@ -577,7 +577,8 @@
         "afterClass": "Wrap-up",
         "afterClassCount": "Wrap-up · {count, plural, one {# homework} other {# homework}}",
         "moveTitle": "Change the time of session {n}",
-        "moveTitleMakeup": "Change the time of the make-up session"
+        "moveTitleMakeup": "Change the time of the make-up session",
+        "board": "Lesson board"
       },
       "attendance": {
         "title": "Session {n} was held",
@@ -1648,7 +1649,8 @@
       "nextWeek": "Next week",
       "range": "{from} – {to}",
       "weekNav": "Week",
-      "days": "Days of the week"
+      "days": "Days of the week",
+      "board": "Board"
     },
     "account": {
       "open": "Account menu",
@@ -2637,5 +2639,108 @@
       "support": "Support",
       "rights": "© {year} Hoopo. All rights reserved."
     }
+  },
+  "Board": {
+    "label": "Class board",
+    "toolbar": "Board tools",
+    "tools": {
+      "select": "Select and move (V)",
+      "lasso": "Lasso (L)",
+      "hand": "Move around (H)",
+      "pen": "Pen (P)",
+      "highlighter": "Highlighter",
+      "eraser": "Eraser (E)",
+      "shapes": "Lines and shapes",
+      "line": "Line",
+      "arrow": "Arrow",
+      "rect": "Rectangle",
+      "ellipse": "Ellipse",
+      "sticky": "Sticky note",
+      "text": "Text (T)",
+      "add": "Add a book page or picture",
+      "image": "Photo or image…",
+      "pdf": "Pages from a PDF…"
+    },
+    "ink": "{color} ink",
+    "colors": {
+      "navy": "Navy",
+      "red": "Red",
+      "teal": "Teal",
+      "cinnamon": "Cinnamon"
+    },
+    "undo": "Undo (Ctrl Z)",
+    "redo": "Redo (Ctrl Shift Z)",
+    "zoom": "Zoom",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Fit all",
+    "plan": "Lesson plan",
+    "addFrame": "Add frame",
+    "frameN": "Frame {n}",
+    "now": "Now",
+    "selected": "{count, plural, one {# selected} other {# selected}}",
+    "duplicate": "Duplicate",
+    "delete": "Delete",
+    "rotate": "Rotate (Shift snaps to 15°)",
+    "hint": "Drag to move · corners resize · top handle rotates",
+    "newNote": "New note",
+    "newText": "Type here",
+    "note": "Note",
+    "picture": "Page added by the teacher",
+    "lesson": {
+      "warmup": "Warm-up",
+      "words": "New words",
+      "grammar": "Grammar",
+      "practice": "Practice",
+      "homework": "Homework"
+    },
+    "pdf": {
+      "title": "Add pages from {name}",
+      "body": "Pick the pages for this lesson. They land side by side, ready to write on.",
+      "opening": "Opening the PDF…",
+      "page": "p. {n}",
+      "none": "No pages picked yet",
+      "picked": "Picked: p. {pages}",
+      "cancel": "Cancel",
+      "add": "{count, plural, =0 {Add pages} one {Add # page} other {Add # pages}}",
+      "adding": "Adding pages…"
+    },
+    "errors": {
+      "notFound": "This board isn't available.",
+      "invalid": "This board couldn't be saved. Try again.",
+      "file_type": "Add a JPG, PNG or WebP picture.",
+      "file_size": "That picture is too big (15 MB at most).",
+      "file_count": "Add one picture at a time.",
+      "failed": "Something couldn't be added. Try again.",
+      "pdf": "This PDF couldn't be opened."
+    },
+    "prepare": {
+      "title": "Lesson board",
+      "back": "Back to the class",
+      "startTitle": "Start the board for this session",
+      "lesson": "Lesson in 5 steps",
+      "lessonHint": "Warm-up, words, grammar, practice, homework",
+      "blank": "Blank board",
+      "blankHint": "Just the endless board",
+      "saving": "Saving…",
+      "saved": "Saved",
+      "saveFailed": "Not saved. Check your connection."
+    },
+    "review": {
+      "title": "Class board",
+      "back": "Back to my classes",
+      "readOnly": "Read only"
+    },
+    "live": {
+      "open": "Board",
+      "close": "Close board",
+      "openLabel": "Show the board to everyone",
+      "follow": "Learners follow my view",
+      "canWrite": "Learners can write",
+      "following": "Following {name}'s view",
+      "youCanWrite": "You can write on the board",
+      "waiting": "Loading the board…"
+    },
+    "zoomValue": "{value, number, percent}"
   }
 }

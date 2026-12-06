@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import { ACCENT } from "@/components/admin/schedule/colors";
 import { JoinLink } from "@/components/classroom/join-link";
 import { buttonClass } from "@/components/ui/button";
+import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
 import { formatDate, formatTime, tehranDateKey } from "@/lib/format";
 import { classTitle } from "@/lib/names";
@@ -134,6 +135,18 @@ export function SessionCard({
       {tc("join")}
     </JoinLink>
   );
+  const board = s.hasBoard && (s.phase === "held" || s.phase === "ended") && (
+    <Link
+      href={`/app/board/${s.id}`}
+      className={
+        compact
+          ? "mt-1 text-[11px] font-bold text-brand underline"
+          : buttonClass("ghost", "min-h-10 px-4 text-sm")
+      }
+    >
+      {t("board")}
+    </Link>
+  );
   const title = s.kind === "makeup" ? t("makeupTitle", { name }) : name;
 
   if (compact)
@@ -166,6 +179,7 @@ export function SessionCard({
         </b>
         <span className="line-clamp-2 text-[11px] text-body">{meta}</span>
         {join}
+        {board}
       </article>
     );
 
@@ -196,6 +210,7 @@ export function SessionCard({
         </span>
       )}
       {join}
+      {board}
     </article>
   );
 }

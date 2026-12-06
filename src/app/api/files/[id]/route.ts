@@ -1,6 +1,7 @@
 import { Readable } from "node:stream";
 import { z } from "zod";
 import { getCurrentUser } from "@/server/auth/current";
+import { readableBoardFile } from "@/server/boards/board";
 import { openFile } from "@/server/files/storage";
 import { readableFile } from "@/server/homework/access";
 
@@ -17,7 +18,10 @@ function parseRange(header: string | null, size: number) {
 export async function GET(request: Request, { params }: RouteContext<"/api/files/[id]">) {
   const id = z.uuid().safeParse((await params).id);
   const user = await getCurrentUser();
-  const file = user && id.success ? await readableFile(user.id, id.data) : null;
+  const file =
+    user && id.success
+      ? ((await readableFile(user.id, id.data)) ?? (await readableBoardFile(user.id, id.data)))
+      : null;
   if (!file) return new Response(null, { status: 404 });
 
   const inline = file.mime.startsWith("audio/") || file.mime.startsWith("image/");
