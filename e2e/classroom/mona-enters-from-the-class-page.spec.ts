@@ -12,9 +12,11 @@ test.describe("Getting into the room", () => {
     await expect(page).toHaveURL(/\/en\/admin$/);
     await page.goto(`/en/admin/classes/${classId}`);
 
-    // 2. "Enter the room" opens the pre-join screen
+    // 2. "Enter the room" opens the pre-join screen in its own window
+    const opened = page.waitForEvent("popup");
     await page.getByRole("link", { name: t.enter }).click();
-    await expect(page).toHaveURL(new RegExp(`/en/admin/classroom/${sessionId}$`));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(t.prejoin.heading);
+    const room = await opened;
+    await expect(room).toHaveURL(new RegExp(`/en/admin/classroom/${sessionId}$`));
+    await expect(room.getByRole("heading", { level: 1 })).toHaveText(t.prejoin.heading);
   });
 });

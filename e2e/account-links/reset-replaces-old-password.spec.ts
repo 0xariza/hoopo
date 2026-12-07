@@ -5,6 +5,7 @@ import {
   fillNewPassword,
   formAlert,
   login,
+  logout,
   messages,
   PASSWORD,
   STUDENT,
@@ -25,8 +26,7 @@ test.describe("Reset link", () => {
     await expect(page).toHaveURL(/\/en\/app$/);
 
     // 2. Log out; log in with the old password
-    await page.getByRole("button", { name: messages.en.Common.logout }).click();
-    await expect(page).toHaveURL(/\/en\/login$/);
+    await logout(page);
     await login(page, STUDENT.local, PASSWORD);
     await expect(formAlert(page)).toHaveText(t.errors.invalid);
 

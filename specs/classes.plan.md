@@ -127,7 +127,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 1. On a running class - expect: the top card says "Continue with next course" is locked with "Unlocks after the last
    session (…)"
 2. With every session held - expect: it's a link on the top card; follow it - expect: "Continue with next course" form
-   with the level one higher and the same learners; press "Create class" - expect: the new class page
+   with the level one higher; step through to "Learners" - expect: the same learners; press "Create class" - expect: the new class page
    with the same learners
 
 #### 1.9. persian-class-form

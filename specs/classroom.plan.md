@@ -33,9 +33,9 @@ given number of minutes from now. Tests run in English on phones.
 
 **Steps:**
 
-1. Seed a make-up that started 10 minutes ago; log in as Sara - expect: the next-session card says
-   "On now" and has a "Join class" link
-2. Follow "Join class" - expect: the URL is `/en/app/classroom/<id>`, the heading "Ready to join the
+1. Seed a make-up that started 10 minutes ago; log in as Sara - expect: the "Next class" card says
+   "Live now" and has a "Join class" link
+2. Follow "Join class" - expect: it opens in its own window; the URL is `/en/app/classroom/<id>`, the heading "Ready to join the
    class?", the class "Morning A2 · A2", and the buttons "Join class" and "Join with audio only
    (weak internet)"
 3. Press "Back" - expect: the dashboard
@@ -59,7 +59,7 @@ given number of minutes from now. Tests run in English on phones.
 
 1. Seed a make-up that started 10 minutes ago; log in as Mona, open the class page - expect: the
    "on now" banner with "Enter the room"
-2. Follow it - expect: `/en/admin/classroom/<id>` and the pre-join heading
+2. Follow it - expect: a new window at `/en/admin/classroom/<id>` with the pre-join heading
 
 ### 2. Access rules
 

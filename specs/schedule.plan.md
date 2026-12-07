@@ -154,9 +154,9 @@ cards.
 
 **Steps:**
 
-1. Log in as Sara - expect: the home page shows "Next session" with "Morning A2 · A2" and "Tehran
-   time", and a "Full schedule" link
-2. Open "My schedule" - expect: a week calendar titled "This week"; press "Next week" - expect: the
+1. Log in as Sara - expect: the home page's "Next class" card shows "Morning A2 · A2"; open "My
+   schedule" - expect: the "Next session" card with "Morning A2 · A2" and "Tehran time"
+2. "My schedule" - expect: a week calendar titled "This week"; press "Next week" - expect: the
    days of next week, each with its sessions and "Session n of 12" (Saturday is session 1, Monday
    session 2)
 3. With the browser time zone set to Europe/London - expect: "Your device time:" under the next

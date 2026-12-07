@@ -23,9 +23,8 @@ open one and deleted (the last one stays). Learners never reach these pages.
 **Steps:**
 
 1. Log in as Mona, open `/en/admin/sources`, press "New source" - expect: the "New source" heading
-2. Fill "Source name" with "Sample Book 2", press "A2", press "One less" under "Chapters" until it
-   shows 2 - expect: the preview says "2 stations"
-3. Press "Create stations" - expect: the map with the heading "Sample Book 2" and "0 of 2 complete"
-4. Fill "Station name" with "I can talk about my past", fill skills 1–3, press "Save station" -
-   expect: "Saved." and "1 of 2 complete"; the first station in the list is "Complete"
-5. Open `/en/admin/sources` - expect: "Sample Book 2" with "1 of 2 complete"
+2. Fill "Source name" with "Sample Book 2", press "A2" (a new source starts with one empty station)
+3. Press "Create stations" - expect: the map with the heading "Sample Book 2" and "0 of 1 complete"
+4. Fill "Station name" with "I can talk about my past", fill skill 1, add and fill skills 2–3, press "Save station" -
+   expect: "Saved." and "1 of 1 complete"; the first station in the list is "Complete"
+5. Open `/en/admin/sources` - expect: "Sample Book 2" marked "Complete"

@@ -258,8 +258,17 @@ export async function fillNewPassword(page: Page, password: string, confirm = pa
   await page.getByRole("textbox", { name: messages.en.Auth.confirmPassword }).fill(confirm);
 }
 
+/** Logs out: the teacher's header button, or the learner's avatar menu. */
 export async function logout(page: Page) {
-  await page.getByRole("button", { name: messages.en.Common.logout }).click();
+  const button = page.getByRole("button", { name: messages.en.Common.logout });
+  const menu = page.getByRole("button", { name: messages.en.Student.account.open });
+  await expect(button.or(menu)).toBeVisible();
+  if (await menu.isVisible()) {
+    await menu.click();
+    await page.getByRole("menuitem", { name: messages.en.Student.account.logout }).click();
+  } else {
+    await button.click();
+  }
   await expect(page).toHaveURL(/\/en\/login$/);
 }
 

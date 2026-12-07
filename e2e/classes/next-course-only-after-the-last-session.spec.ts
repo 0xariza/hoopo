@@ -39,10 +39,14 @@ test.describe("Classes", () => {
     await expect(
       page.getByRole("group", { name: t.form.level }).getByRole("button", { name: /^B1/ }),
     ).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: t.form.next.path }).click();
+    await page.getByRole("button", { name: t.form.next.schedule }).click();
+    await page.getByRole("button", { name: t.form.next.learners }).click();
     await expect(page.getByRole("main").getByText("Sara", { exact: true }).first()).toBeVisible();
     await page.getByRole("button", { name: t.form.create }).click();
     await expect(page).not.toHaveURL(new RegExp(cls.id));
     await expect(page).toHaveURL(/\/en\/admin\/classes\/[0-9a-f-]{36}$/);
+    await page.getByRole("tab", { name: t.detail.learners }).click();
     await expect(page.getByRole("link", { name: "Sara", exact: true })).toBeVisible();
   });
 });

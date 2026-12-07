@@ -16,41 +16,36 @@ test.describe("Sources", () => {
     await page.getByRole("link", { name: t.add }).click();
     await expect(page.getByRole("heading", { name: t.form.newTitle })).toBeVisible();
 
-    // 2. Name it, pick A2, bring the chapters down to 2
+    // 2. Name it and pick A2 (it starts with one empty station)
     await page.getByLabel(t.form.title).fill("Sample Book 2");
     await page.getByRole("button", { name: /^A2/ }).click();
-    const chapters = page.getByRole("group", { name: t.form.chapters });
-    for (let i = 0; i < 6; i++) await chapters.getByRole("button", { name: t.form.less }).click();
-    await expect(
-      page.getByText(fill(t.form.preview, { stations: "2", sessions: "4" })),
-    ).toBeVisible();
 
     // 3. Create the stations
     await page.getByRole("button", { name: t.form.create }).click();
     await expect(page.getByRole("heading", { name: "Sample Book 2" })).toBeVisible();
-    await expect(page.getByText(fill(t.map.done, { done: "0", total: "2" }))).toBeVisible();
+    await expect(page.getByText(fill(t.map.done, { done: "0", total: "1" }))).toBeVisible();
 
-    // 4. Fill the first station and save it
+    // 4. Fill the first station (one skill field, add two more) and save it
     await page.getByLabel(t.station.title).fill("I can talk about my past");
     for (const [i, skill] of [
       "Tells a memory in order",
       "Says what they did",
       "Asks about the past",
-    ].entries())
+    ].entries()) {
+      if (i > 0) await page.getByRole("button", { name: t.station.addSkill }).click();
       await page
         .getByLabel(fill(t.station.skillLabel, { n: String(i + 1) }), { exact: true })
         .fill(skill);
+    }
     await page.getByRole("button", { name: t.station.save }).click();
     await expect(page.getByRole("status")).toHaveText(t.station.saved);
-    await expect(page.getByText(fill(t.map.done, { done: "1", total: "2" }))).toBeVisible();
+    await expect(page.getByText(fill(t.map.done, { done: "1", total: "1" }))).toBeVisible();
     await expect(
       page.getByRole("navigation", { name: t.map.stations }).getByRole("link").first(),
     ).toContainText(t.map.complete);
 
     // 5. The sources page shows the map's state
     await page.goto("/en/admin/sources");
-    await expect(page.getByRole("link", { name: /Sample Book 2/ })).toContainText(
-      fill(t.state.partial, { done: "1", total: "2" }),
-    );
+    await expect(page.getByRole("link", { name: /Sample Book 2/ })).toContainText(t.state.complete);
   });
 });

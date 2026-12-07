@@ -18,6 +18,11 @@ const t = messages.en.Student;
 async function nextSession(page: Page) {
   await login(page, STUDENT.local, PASSWORD);
   await expect(page).toHaveURL(/\/en\/app$/);
+  await expect(page.getByRole("region", { name: t.home.nextTitle })).toContainText(
+    "Morning A2 · A2",
+  );
+  await page.getByRole("link", { name: t.nav.schedule }).click();
+  await expect(page).toHaveURL(/\/en\/app\/schedule$/);
   return page.getByRole("region").filter({ hasText: t.schedule.next });
 }
 
@@ -25,15 +30,13 @@ test.describe("Learner schedule", () => {
   test.use({ timezoneId: "Europe/London" });
 
   test("learner-sees-the-next-two-weeks", async ({ page, browser, seedSchedule }) => {
-    // 1. Log in as Sara
+    // 1. Log in as Sara: the home shows the next class; "My schedule" shows its card
     await seedSchedule();
     const next = await nextSession(page);
     await expect(next.getByRole("heading")).toHaveText("Morning A2 · A2");
     await expect(next).toContainText("(Tehran time)");
-    await expect(page.getByRole("link", { name: t.home.seeAll })).toBeVisible();
 
-    // 2. Open "My schedule"
-    await page.getByRole("link", { name: t.nav.schedule }).click();
+    // 2. "My schedule" shows this week
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(t.schedule.thisWeek);
     // The sessions start next week: step the calendar forward.
     await page.getByRole("link", { name: t.schedule.nextWeek }).click();
