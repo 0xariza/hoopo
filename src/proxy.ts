@@ -3,11 +3,13 @@ import createMiddleware from "next-intl/middleware";
 import { type NextRequest, NextResponse } from "next/server";
 import { routing } from "./i18n/routing";
 import { SESSION_COOKIE, sessionCookieOptions } from "./server/auth/constants";
+import { RESERVED_SLUGS, teacherPage } from "./server/teachers/teachers";
 
 const intl = createMiddleware(routing);
 const PROTECTED = new RegExp(`^/(${routing.locales.join("|")})(/(?:admin|app|owner))(/.*)?$`);
+const SLUG = new RegExp(`^/(${routing.locales.join("|")})/([^/]+)/?$`);
 
-export default function proxy(request: NextRequest) {
+export default async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
   // `localeDetection: false` ignores Accept-Language *and* the cookie, but we do want
@@ -32,6 +34,15 @@ export default function proxy(request: NextRequest) {
     url.pathname = `/${match[1]}/login`;
     url.search = `?next=${encodeURIComponent(match[2] + (match[3] ?? ""))}`;
     return NextResponse.redirect(url);
+  }
+
+  // An unknown teacher address must be a real 404. The page can't give one: with Cache Components
+  // its shell streams with a 200 before the lookup ends. The catch-all route 404s before streaming.
+  const slug = SLUG.exec(pathname);
+  if (slug && !RESERVED_SLUGS.has(slug[2]) && !(await teacherPage(slug[2], "en"))) {
+    const url = request.nextUrl.clone();
+    url.pathname = `/${slug[1]}/_/not-found`;
+    return NextResponse.rewrite(url);
   }
 
   const response = intl(request);

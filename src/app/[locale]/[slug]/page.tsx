@@ -15,11 +15,10 @@ import type { Locale } from "@/i18n/routing";
 import { localeAlternates, siteUrl, socialMeta } from "@/lib/site";
 import { teacherPage } from "@/server/teachers/teachers";
 
-// Look the teacher up before streaming starts, so an unknown address is a real 404 (not a 200).
+// The page waits for the teacher lookup. An unknown address gets its 404 status in src/proxy.ts:
+// here the shell has already streamed with a 200.
 export const instant = false;
 
-// The lookup also runs here so an unknown address is a real 404: metadata resolves before the
-// response starts, while notFound() inside the page can arrive after a 200 was already sent.
 export async function generateMetadata({
   params,
 }: PageProps<"/[locale]/[slug]">): Promise<Metadata> {
