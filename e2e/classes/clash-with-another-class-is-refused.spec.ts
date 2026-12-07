@@ -5,6 +5,7 @@ import {
   dayOfWeek,
   expect,
   formAlert,
+  formReady,
   login,
   messages,
   PASSWORD,
@@ -24,6 +25,7 @@ test.describe("Classes", () => {
     await login(page, ADMIN.local, PASSWORD);
     await expect(page).toHaveURL(/\/en\/admin$/);
     await page.goto("/en/admin/classes/new");
+    await formReady(page);
     await page.getByRole("textbox", { name: t.form.nameFa }).fill("کلاس دوم");
     await page.getByRole("textbox", { name: t.form.priceGroup }).fill("6500000");
     await page.getByRole("button", { name: t.form.next.path }).click();

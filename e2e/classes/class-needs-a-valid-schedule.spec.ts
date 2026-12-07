@@ -1,6 +1,6 @@
 // spec: specs/classes.plan.md
 // seed: e2e/seed.spec.ts
-import { ADMIN, expect, login, messages, PASSWORD, test } from "../fixtures";
+import { ADMIN, expect, formReady, login, messages, PASSWORD, test } from "../fixtures";
 
 const t = messages.en.Admin.classes;
 
@@ -11,6 +11,7 @@ test.describe("Classes", () => {
     await login(page, ADMIN.local, PASSWORD);
     await expect(page).toHaveURL(/\/en\/admin$/);
     await page.goto("/en/admin/classes/new");
+    await formReady(page);
     await expect(page.getByRole("button", { name: t.form.next.path })).toBeDisabled();
     await expect(page.getByText(t.form.need.class)).toBeVisible();
 

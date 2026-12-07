@@ -8,8 +8,8 @@ test.describe("Login with mobile number and password", () => {
     // 1. Enter Mona's number and password, press "Log in"
     await login(page, ADMIN.local, PASSWORD);
     await expect(page).toHaveURL(/\/en\/admin$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      messages.en.Admin.home.summaryNothing,
-    );
+    // The dashboard greets her by name (morning/afternoon/evening, by Tehran time)
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(ADMIN.name);
+    await expect(page.getByText(messages.en.Admin.home.summaryNothing).first()).toBeVisible();
   });
 });

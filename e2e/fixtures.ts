@@ -258,6 +258,17 @@ export async function fillNewPassword(page: Page, password: string, confirm = pa
   await page.getByRole("textbox", { name: messages.en.Auth.confirmPassword }).fill(confirm);
 }
 
+/**
+ * Waits until React has hydrated the page's first form. Text typed into a controlled field before
+ * that is wiped when React takes over (WebKit hydrates slowly enough for a test to hit it).
+ */
+export async function formReady(page: Page) {
+  await page.waitForFunction(() => {
+    const form = document.querySelector("main form");
+    return !!form && Object.keys(form).some((k) => k.startsWith("__react"));
+  });
+}
+
 /** Logs out: the teacher's header button, or the learner's avatar menu. */
 export async function logout(page: Page) {
   const button = page.getByRole("button", { name: messages.en.Common.logout });
