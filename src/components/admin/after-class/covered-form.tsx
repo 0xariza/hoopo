@@ -1,20 +1,38 @@
 "use client";
 
-import { X } from "@phosphor-icons/react";
+import { CaretDown, X } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { ErrorAlert } from "@/components/ui/alert";
 import { TextareaField } from "@/components/ui/field";
 import { saveCoveredAction, type HomeworkFormState } from "@/server/homework/actions";
 import type { AfterClass } from "@/server/homework/after-class";
 
 const initial: HomeworkFormState = { status: "idle" };
+/** Chips save almost at once (after React has drawn the new hidden inputs); typing waits for a pause. */
+const CHIP = 50;
+const TYPING = 1200;
 
-/** Part 1 of the after-class page: the station skills worked on, topics, summary, private note. */
+/**
+ * Part 1 of the after-class page: the station skills worked on, topics, summary and a folded private
+ * note. It saves on its own: right after a skill or topic changes, and a moment after typing stops.
+ */
 export function CoveredForm({ page }: { page: AfterClass }) {
   const t = useTranslations("Admin.afterClass");
   const te = useTranslations("Admin.homework.errors");
-  const [state, action] = useActionState(saveCoveredAction, initial);
+  const [state, action, saving] = useActionState(saveCoveredAction, initial);
+  const form = useRef<HTMLFormElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [dirty, setDirty] = useState(false);
+  const save = (delay: number) => {
+    clearTimeout(timer.current);
+    setDirty(true);
+    timer.current = setTimeout(() => {
+      setDirty(false);
+      form.current?.requestSubmit();
+    }, delay);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
   const [skills, setSkills] = useState(
     page.station?.skills.filter((k) => k.worked).map((k) => k.id) ?? [],
   );
@@ -22,13 +40,27 @@ export function CoveredForm({ page }: { page: AfterClass }) {
   const [draft, setDraft] = useState("");
   const addTopic = () => {
     const topic = draft.trim();
-    if (topic && !topics.includes(topic)) setTopics([...topics, topic]);
+    if (topic && !topics.includes(topic)) {
+      setTopics([...topics, topic]);
+      save(CHIP);
+    }
     setDraft("");
   };
   const heading = "text-sm font-bold text-ocean";
 
   return (
-    <form id="covered-form" action={action} className="space-y-5">
+    <form
+      id="covered-form"
+      ref={form}
+      action={action}
+      onChange={(e) => {
+        if ((e.target as HTMLElement).id !== "topic-new") save(TYPING);
+      }}
+      onBlur={(e) => {
+        if (dirty && (e.target as HTMLElement).tagName === "TEXTAREA") save(0);
+      }}
+      className="space-y-5"
+    >
       <input type="hidden" name="sessionId" value={page.sessionId} />
       {skills.map((id) => (
         <input key={id} type="hidden" name="skillIds" value={id} />
@@ -54,11 +86,12 @@ export function CoveredForm({ page }: { page: AfterClass }) {
                 key={k.id}
                 type="button"
                 aria-pressed={skills.includes(k.id)}
-                onClick={() =>
+                onClick={() => {
                   setSkills(
                     skills.includes(k.id) ? skills.filter((x) => x !== k.id) : [...skills, k.id],
-                  )
-                }
+                  );
+                  save(CHIP);
+                }}
                 className="min-h-10 rounded-pill border-[1.5px] border-line bg-white px-4 text-sm font-bold text-ocean hover:border-brand aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-white"
               >
                 {k.text}
@@ -86,7 +119,10 @@ export function CoveredForm({ page }: { page: AfterClass }) {
                 <button
                   type="button"
                   aria-label={t("removeTopic", { topic })}
-                  onClick={() => setTopics(topics.filter((x) => x !== topic))}
+                  onClick={() => {
+                    setTopics(topics.filter((x) => x !== topic));
+                    save(CHIP);
+                  }}
                   className="grid size-9 place-items-center rounded-full hover:bg-white"
                 >
                   <X aria-hidden size={14} />
@@ -123,28 +159,32 @@ export function CoveredForm({ page }: { page: AfterClass }) {
       </div>
 
       <TextareaField
-        label={`${t("summary")} ${t("optional")}`}
+        label={`${t("summaryLabel")} ${t("optional")}`}
         name="summary"
         rows={3}
         maxLength={2000}
         defaultValue={page.summary ?? ""}
       />
-      <TextareaField
-        label={t("privateNote")}
-        hint={t("privateNoteHint")}
-        name="privateNote"
-        rows={2}
-        maxLength={2000}
-        defaultValue={page.privateNote ?? ""}
-      />
+      <details open={Boolean(page.privateNote)} className="group border-t border-mist pt-3">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+          <span className="leading-snug">
+            <span className="block text-sm font-bold text-ocean">{t("privateNote")}</span>
+            <span className="block text-xs">{t("privateNoteFold")}</span>
+          </span>
+          <CaretDown aria-hidden size={16} className="shrink-0 transition group-open:rotate-180" />
+        </summary>
+        <TextareaField
+          label={t("privateNote")}
+          name="privateNote"
+          rows={2}
+          maxLength={2000}
+          defaultValue={page.privateNote ?? ""}
+        />
+      </details>
 
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-mist pt-4">
-        {state.status === "success" && (
-          <p role="status" className="me-auto font-bold text-brand">
-            {t("saved")}
-          </p>
-        )}
-      </div>
+      <p role="status" className="text-end text-xs font-bold text-brand">
+        {saving || dirty ? t("saving") : state.status === "success" ? t("saved") : null}
+      </p>
     </form>
   );
 }

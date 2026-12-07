@@ -1,9 +1,10 @@
 "use client";
 
-import { Plus, Trash } from "@phosphor-icons/react";
+import { PencilSimple, Plus, Trash } from "@phosphor-icons/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { buttonClass } from "@/components/ui/button";
+import { buttonClass, iconButtonClass } from "@/components/ui/button";
+import { IconTip } from "@/components/ui/icon-tip";
 import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { Locale } from "@/i18n/routing";
@@ -15,13 +16,15 @@ import { HomeworkEditor } from "./homework-editor";
 import { TYPE_LOOK } from "@/components/homework/homework-types";
 
 /** Part 2 of the after-class page: the session's homework items, one open for editing at a time. */
-export function HomeworkList({ page }: { page: AfterClass }) {
+export function HomeworkList({ page, startOpen }: { page: AfterClass; startOpen: boolean }) {
   const t = useTranslations("Admin.afterClass");
   const ta = useTranslations("Admin.homework.assignDialog");
   const to = useTranslations("Admin.homework.open");
   const locale = useLocale() as Locale;
   // "new", an item id, or null.
-  const [open, setOpen] = useState<string | null>(page.homework.length ? null : "new");
+  const [open, setOpen] = useState<string | null>(
+    startOpen && !page.homework.length ? "new" : null,
+  );
   const [deleting, setDeleting] = useState<SessionHomework | null>(null);
 
   const meta = (h: SessionHomework) =>
@@ -54,9 +57,8 @@ export function HomeworkList({ page }: { page: AfterClass }) {
 
   return (
     <div className="space-y-3">
-      {page.homework.length === 0 && open !== "new" && <p>{t("none")}</p>}
       <ol className="space-y-3">
-        {page.homework.map((h, i) => {
+        {page.homework.map((h) => {
           const warn = warning(h);
           const look = TYPE_LOOK[h.type];
           const Icon = look.icon;
@@ -66,15 +68,15 @@ export function HomeworkList({ page }: { page: AfterClass }) {
               key={h.id}
               className={`rounded-card border bg-white ${editing ? "border-brand" : "border-hairline"}`}
             >
-              <div className="flex flex-wrap items-center gap-3 p-4">
+              <div className="flex items-center gap-3 p-3 sm:p-4">
                 <span
                   className={`grid size-10 shrink-0 place-items-center rounded-xl ${look.tone}`}
                 >
                   <Icon aria-hidden size={20} />
                 </span>
-                <div className="min-w-44 flex-1 leading-snug">
+                <div className="min-w-0 flex-1 leading-snug">
                   <p className="font-bold text-ocean">
-                    {t("itemNumber", { n: i + 1 })} <span dir="auto">{h.title}</span>
+                    <span dir="auto">{h.title}</span>
                     {!h.published && (
                       <span className="ms-2 rounded-pill bg-mist px-2 py-0.5 align-middle text-xs font-bold text-brand">
                         {ta("draftTag")}
@@ -93,28 +95,31 @@ export function HomeworkList({ page }: { page: AfterClass }) {
                     </p>
                   )}
                 </div>
-                {!editing && (
+                <div className="flex shrink-0 gap-1.5">
+                  {!editing && (
+                    <button
+                      type="button"
+                      aria-label={t("editLabel", { title: h.title })}
+                      onClick={() => setOpen(h.id)}
+                      className={iconButtonClass()}
+                    >
+                      <PencilSimple aria-hidden size={20} />
+                      <IconTip text={t("edit")} hidden />
+                    </button>
+                  )}
                   <button
                     type="button"
-                    aria-label={t("editLabel", { title: h.title })}
-                    onClick={() => setOpen(h.id)}
-                    className={buttonClass("ghost", "min-h-10 px-4 text-sm")}
+                    aria-label={to("deleteLabel", { title: h.title })}
+                    onClick={() => setDeleting(h)}
+                    className={iconButtonClass("danger")}
                   >
-                    {t("edit")}
+                    <Trash aria-hidden size={20} />
+                    <IconTip text={to("delete")} hidden />
                   </button>
-                )}
-                <button
-                  type="button"
-                  aria-label={to("deleteLabel", { title: h.title })}
-                  title={to("delete")}
-                  onClick={() => setDeleting(h)}
-                  className="grid size-10 shrink-0 place-items-center rounded-full hover:bg-surface hover:text-red-700"
-                >
-                  <Trash aria-hidden size={18} />
-                </button>
+                </div>
               </div>
               {editing && (
-                <div className="border-t border-mist p-4">
+                <div className="border-t border-mist p-3 sm:p-4">
                   <HomeworkEditor page={page} item={h} onDone={() => setOpen(null)} />
                 </div>
               )}
@@ -126,7 +131,7 @@ export function HomeworkList({ page }: { page: AfterClass }) {
       {open === "new" ? (
         <section
           aria-labelledby="hw-new"
-          className="space-y-4 rounded-card border border-brand bg-white p-4"
+          className="space-y-4 rounded-card border-[1.5px] border-brand bg-white p-3 sm:p-4"
         >
           <h3
             id="hw-new"
@@ -140,7 +145,7 @@ export function HomeworkList({ page }: { page: AfterClass }) {
         <button
           type="button"
           onClick={() => setOpen("new")}
-          className="flex min-h-14 w-full items-center justify-center gap-2 rounded-card border-[1.5px] border-dashed border-brand/50 font-bold text-brand hover:bg-surface"
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-card border-[1.5px] border-dashed border-brand/50 font-bold text-brand hover:bg-surface"
         >
           <Plus aria-hidden size={18} weight="bold" />
           {t("add")}

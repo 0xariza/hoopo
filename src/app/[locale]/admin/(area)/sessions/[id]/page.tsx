@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { z } from "zod";
 import { CoveredForm } from "@/components/admin/after-class/covered-form";
-import { SendBar } from "@/components/admin/after-class/send-bar";
+import { SendPanel } from "@/components/admin/after-class/send-panel";
 import { StationCheck } from "@/components/admin/after-class/station-check";
 import { HomeworkList } from "@/components/admin/after-class/homework-list";
-import { CheckCircle } from "@phosphor-icons/react/dist/ssr";
+import { Check, CheckCircle } from "@phosphor-icons/react/dist/ssr";
 import { BackLink } from "@/components/admin/learners/back-link";
 import { buttonClass } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
@@ -29,18 +29,53 @@ export default function AfterClassPage({
   searchParams,
 }: PageProps<"/[locale]/admin/sessions/[id]">) {
   return (
-    <div className="max-w-3xl space-y-5">
-      <Suspense
-        fallback={<div aria-hidden="true" className="h-96 animate-pulse rounded-card bg-mist" />}
-      >
-        <AfterClassView params={params} searchParams={searchParams} />
-      </Suspense>
-    </div>
+    <Suspense
+      fallback={<div aria-hidden="true" className="h-96 animate-pulse rounded-card bg-mist" />}
+    >
+      <AfterClassView params={params} searchParams={searchParams} />
+    </Suspense>
   );
 }
 
-const card = "space-y-4 rounded-card border border-hairline bg-white p-6";
-const heading = "font-sans text-lg font-extrabold normal-case tracking-normal";
+const heading = "flex-1 font-sans text-lg font-extrabold normal-case tracking-normal text-ocean";
+
+/** One numbered part of the page, with a tick once it is done. */
+function Section({
+  id,
+  n,
+  title,
+  done,
+  badge,
+  children,
+}: {
+  id: string;
+  n: number;
+  title: string;
+  done: boolean;
+  badge?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className="scroll-mt-4 space-y-4 rounded-card border border-hairline bg-white p-4 sm:p-6"
+    >
+      <div className="flex items-center gap-3">
+        <span
+          className={`grid size-8 shrink-0 place-items-center rounded-xl text-sm font-extrabold ${done ? "bg-brand text-white" : "bg-mist text-brand"}`}
+        >
+          {done ? <Check aria-hidden size={16} weight="bold" /> : n}
+        </span>
+        <h2 id={`${id}-title`} className={heading}>
+          {title}
+        </h2>
+        {badge}
+      </div>
+      {children}
+    </section>
+  );
+}
 
 async function AfterClassView({
   params,
@@ -61,160 +96,153 @@ async function AfterClassView({
     getAssessment(teacherId, page.sessionId),
   ]);
   const sp = await searchParams;
-  const steps = [
-    {
-      key: "covered",
-      label: t("covered"),
-      hint: t("coveredHint"),
-      done: page.topics.length > 0 || Boolean(page.summary),
-      status: page.topics.length > 0 || page.summary ? t("done") : t("todo"),
-    },
-    {
-      key: "homework",
-      label: t("homework"),
-      hint: t("homeworkHint"),
-      done: page.homework.length > 0,
-      status: t("homeworkCount", { count: page.homework.length }),
-    },
-    ...(check
-      ? [
-          {
-            key: "check",
-            label: t("check.title"),
-            hint: t("check.hint"),
-            done: check.closed,
-            status: check.closed ? t("checkClosed") : t("todo"),
-          },
-        ]
-      : []),
-    ...(exam
-      ? [
-          {
-            key: "exam",
-            label: t("examTab"),
-            hint: t("examLead"),
-            done: Boolean(exam.assessment),
-            status: exam.assessment ? t("examSet") : t("examNone"),
-          },
-        ]
-      : []),
-  ];
   const wanted = Array.isArray(sp.step) ? sp.step[0] : sp.step;
-  const index = Math.max(
-    0,
-    steps.findIndex((x) => x.key === wanted),
-  );
-  const current = steps[index];
-  const step = current.key;
-  const next = steps[index + 1];
   const name = classTitle(page, locale);
-  const date = formatDate(page.startsAt, locale);
-  const time = `${formatTime(page.startsAt, locale)}–${formatTime(page.endsAt, locale)}`;
+  const when = `${formatDate(page.startsAt, locale, { year: false })} · ${formatTime(page.startsAt, locale)}–${formatTime(page.endsAt, locale)}`;
+
+  const coveredDone = page.topics.length > 0 || Boolean(page.summary);
+  const homeworkDone = page.homework.length > 0;
+  const parts = [coveredDone, homeworkDone, ...(check ? [check.closed] : [])];
+  const done = parts.filter(Boolean).length;
+  const issues = page.homework.flatMap((h, i) =>
+    h.issue
+      ? [
+          t("issueItem", {
+            n: i + 1,
+            issue: t(
+              h.issue === "no_audio"
+                ? "warnNoAudio"
+                : h.issue === "no_text"
+                  ? "warnNoText"
+                  : "warnNoBody",
+            ),
+          }),
+        ]
+      : [],
+  );
+  const sent = page.sentAt !== null && issues.length === 0;
+  const chip = "rounded-pill px-2.5 py-0.5 text-sm font-bold";
 
   return (
-    <>
+    <div className="space-y-4">
       <BackLink href={`/admin/classes/${page.classId}`} label={name} />
-      <header className="space-y-1">
-        <p className="text-sm font-bold text-cinnamon-ink">
-          {page.station
-            ? t("eyebrowStation", {
-                class: name,
-                station: page.station.position,
-                n: page.station.sessionInStation,
-                of: page.station.of,
-              })
-            : t("eyebrow", { class: name })}
-        </p>
-        <h1 className="text-4xl sm:text-5xl">{t("title")}</h1>
-        <p>
-          {page.number
-            ? t("sub", {
-                n: page.number,
-                total: page.sessionCount,
-                date,
-                time,
-                present: page.present,
-              })
-            : t("subMakeup", { date, time, present: page.present })}
-        </p>
-      </header>
-
-      <nav aria-label={t("stepsLabel")}>
-        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {steps.map((x) => (
-            <li key={x.key}>
-              <Link
-                href={`/admin/sessions/${page.sessionId}?step=${x.key}`}
-                aria-current={x.key === step ? "step" : undefined}
-                className="flex min-h-16 flex-col justify-center rounded-2xl border-[1.5px] border-hairline bg-white px-3.5 py-2 leading-snug transition hover:border-brand aria-[current=step]:border-brand aria-[current=step]:bg-mist/50"
-              >
-                <b className="text-ocean">{x.label}</b>
-                <span
-                  className={`flex items-center gap-1 text-xs font-bold ${x.done ? "text-[#14613a]" : "text-body"}`}
-                >
-                  {x.done && <CheckCircle aria-hidden weight="fill" size={14} />}
-                  {x.status}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="min-w-0 space-y-4">
+          <header className="space-y-2">
+            <h1 className="text-3xl sm:text-4xl">
+              {page.number ? t("titleN", { n: page.number }) : t("titleMakeup")}
+            </h1>
+            <p className="flex flex-wrap gap-1.5">
+              <span className={`${chip} bg-[#edf0f3] text-[#4a5866]`}>{when}</span>
+              <span className={`${chip} bg-[#ddf5e8] text-[#14613a]`}>
+                {t("presentChip", { present: page.present })}
+              </span>
+              {page.station && (
+                <span className={`${chip} bg-mist text-brand`}>
+                  {t("stationChip", { n: page.station.position })}
                 </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+              )}
+            </p>
+            <div aria-hidden className="flex gap-1.5 pt-1">
+              {parts.map((ok, i) => (
+                <span
+                  key={i}
+                  className={`h-1.5 flex-1 rounded-pill ${ok ? "bg-brand" : "bg-hairline"}`}
+                />
+              ))}
+            </div>
+            <p className="flex justify-between text-xs">
+              <span>{t("progress", { done, total: parts.length })}</span>
+              <span>{t("autosave")}</span>
+            </p>
+          </header>
 
-      <section aria-labelledby="step-title" className={card}>
-        <div>
-          <h2 id="step-title" className={heading}>
-            {current.label}
-          </h2>
-          <p className="text-sm">{current.hint}</p>
-        </div>
-        {step === "covered" && <CoveredForm page={page} />}
-        {step === "homework" && <HomeworkList page={page} />}
-        {step === "check" && check && <StationCheck sessionId={page.sessionId} check={check} />}
-        {step === "exam" && exam && (
-          <Link
-            href={`/admin/sessions/${page.sessionId}/assessment`}
-            className={buttonClass("primary", "w-full sm:w-auto")}
+          {sent && (
+            <div role="status" className="flex gap-3 rounded-card bg-[#ddf5e8] p-4 text-[#14613a]">
+              <CheckCircle aria-hidden weight="fill" size={22} className="shrink-0" />
+              <div>
+                <p className="font-bold">
+                  {t("sentBanner", {
+                    time: formatTime(page.sentAt!, locale),
+                    count: page.learners.length,
+                  })}
+                </p>
+                <p className="text-sm">{t("sentBannerHint")}</p>
+              </div>
+            </div>
+          )}
+
+          <Section id="covered" n={1} title={t("coveredTitle")} done={coveredDone}>
+            <CoveredForm page={page} />
+          </Section>
+
+          <Section
+            id="homework"
+            n={2}
+            title={t("homeworkTitle")}
+            done={homeworkDone}
+            badge={
+              <span
+                className={`${chip} text-xs ${homeworkDone ? "bg-mist text-brand" : "bg-cinnamon-soft text-cinnamon-ink"}`}
+              >
+                {homeworkDone
+                  ? t("panelHomework", { count: page.homework.length })
+                  : t("homeworkNone")}
+              </span>
+            }
           >
-            {t(exam.kind === "stage" ? "examStage" : "examFinal")}
-          </Link>
-        )}
-        {next && (
-          <div className="flex justify-end border-t border-surface pt-4">
-            <Link
-              href={`/admin/sessions/${page.sessionId}?step=${next.key}`}
-              className={buttonClass("ghost", "w-full sm:w-auto")}
+            <HomeworkList page={page} startOpen={wanted === "homework"} />
+          </Section>
+
+          {check && (
+            <Section id="check" n={3} title={t("check.title")} done={check.closed}>
+              <p className="text-sm">{t("check.hint")}</p>
+              <StationCheck sessionId={page.sessionId} check={check} />
+            </Section>
+          )}
+
+          {exam && (
+            <Section
+              id="exam"
+              n={check ? 4 : 3}
+              title={t("examTitle")}
+              done={Boolean(exam.assessment)}
             >
-              {t("next", { step: next.label })}
-            </Link>
-          </div>
-        )}
-      </section>
-      <SendBar
-        sessionId={page.sessionId}
-        topics={page.topics.length}
-        homework={page.homework.length}
-        issues={page.homework.flatMap((h, i) =>
-          h.issue
-            ? [
-                t("issueItem", {
-                  n: i + 1,
-                  issue: t(
-                    h.issue === "no_audio"
-                      ? "warnNoAudio"
-                      : h.issue === "no_text"
-                        ? "warnNoText"
-                        : "warnNoBody",
-                  ),
-                }),
-              ]
-            : [],
-        )}
-        sent={page.sentAt !== null}
-        draftForm={
-          step === "covered" ? "covered-form" : step === "homework" ? "homework-form" : null
-        }
-      />
-    </>
+              <p className="text-sm">{t("examLead")}</p>
+              <Link
+                href={`/admin/sessions/${page.sessionId}/assessment`}
+                className={buttonClass("ghost", "w-full sm:w-auto")}
+              >
+                {t(exam.kind === "stage" ? "examStage" : "examFinal")}
+              </Link>
+            </Section>
+          )}
+        </div>
+
+        <SendPanel
+          sessionId={page.sessionId}
+          learners={page.learners.length}
+          topics={page.topics}
+          summary={page.summary}
+          homework={page.homework.map((h) => h.title)}
+          issues={issues}
+          sent={sent}
+          everSent={page.homework.some((h) => h.published)}
+          title={page.number ? t("titleN", { n: page.number }) : t("titleMakeup")}
+          checks={[
+            { label: t("panelAttendance"), done: true },
+            {
+              label: t("panelCovered", {
+                topics: page.topics.length,
+                summary: page.summary ? "yes" : "no",
+              }),
+              done: coveredDone,
+            },
+            { label: t("panelHomework", { count: page.homework.length }), done: homeworkDone },
+            ...(check ? [{ label: t("check.title"), done: check.closed }] : []),
+          ]}
+        />
+      </div>
+    </div>
   );
 }

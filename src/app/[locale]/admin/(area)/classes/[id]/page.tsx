@@ -26,6 +26,7 @@ import { getClassDetail } from "@/server/classes/sessions";
 import { moveCreditProposal } from "@/server/billing/payments";
 import { listInvoiceRows } from "@/server/billing/reports";
 import { getClassPath } from "@/server/paths/class-paths";
+import { classShareUrl } from "@/server/live/guest";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Admin.classes");
@@ -203,7 +204,7 @@ async function ClassView({
         <h1 className="min-w-0 text-2xl sm:text-4xl">{title}</h1>
         <ClassActions
           classId={cls.id}
-          shareUrl={running ? `${process.env.APP_URL}/j/${cls.id}` : null}
+          shareUrl={running ? await classShareUrl(cls.id) : null}
           canEdit={cls.state !== "archived"}
         />
         <div className="col-span-2 flex flex-wrap gap-1.5 text-sm font-bold">

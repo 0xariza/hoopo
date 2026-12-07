@@ -14,7 +14,7 @@ export function ClassActions({
   canEdit,
 }: {
   classId: string;
-  /** The `/j/<id>` link while the class runs. */
+  /** The share link for the current or next session (learners, or guests until the class ends). */
   shareUrl: string | null;
   canEdit: boolean;
 }) {

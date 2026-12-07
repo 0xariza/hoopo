@@ -4,7 +4,6 @@ import {
   CalendarPlus,
   CheckCircle,
   Clock,
-  ListChecks,
   NotePencil,
   PresentationChart,
   VideoCamera,
@@ -36,7 +35,7 @@ const phaseTone: Record<SessionPhase, string> = {
 const numberTone: Record<SessionPhase, string> = {
   upcoming: "bg-mist text-brand",
   live: "bg-ocean text-white",
-  ended: "bg-cinnamon text-navy",
+  ended: "bg-cinnamon-soft text-cinnamon-ink",
   held: "bg-brand text-white",
   cancelled: "bg-[#edf0f3] text-body/60 line-through",
 };
@@ -257,14 +256,14 @@ function Row({
       </>
     );
   else if (phase === "held") {
-    const homework = s.homework
-      ? t("detail.homeworkCount", { count: s.homework })
-      : t("detail.giveHomework");
+    const wrapUp = s.homework
+      ? t("detail.afterClassCount", { count: s.homework })
+      : t("detail.afterClass");
     actions = (
       <>
-        <Link href={`${afterClass}?step=homework`} className={s.homework ? icon.normal : icon.main}>
+        <Link href={afterClass} className={s.homework ? icon.normal : icon.main}>
           <NotePencil aria-hidden size={22} />
-          <IconTip text={homework} />
+          <IconTip text={wrapUp} />
           {s.homework > 0 && (
             <span
               aria-hidden
@@ -273,10 +272,6 @@ function Row({
               {n(s.homework)}
             </span>
           )}
-        </Link>
-        <Link href={afterClass} className={icon.normal}>
-          <ListChecks aria-hidden size={22} />
-          <IconTip text={t("detail.afterClass")} />
         </Link>
         {board(icon.normal)}
       </>

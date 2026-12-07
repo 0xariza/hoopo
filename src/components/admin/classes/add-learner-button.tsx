@@ -1,11 +1,9 @@
 "use client";
 
-import { Plus } from "@phosphor-icons/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useActionState, useState } from "react";
 import { ErrorAlert } from "@/components/ui/alert";
 import { Combobox, type ComboItem } from "@/components/ui/combobox";
-import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
@@ -14,7 +12,7 @@ import { learnerItems, type Candidate } from "./learner-picker-items";
 
 const initial: ClassFormState = { status: "idle" };
 
-/** Search a learner and seat them in the class. Used on class cards and on the class page. */
+/** Search a learner and seat them in the class, on the class page. */
 export function AddLearnerPicker({
   classId,
   candidates,
@@ -94,50 +92,5 @@ export function AddLearnerPicker({
         </form>
       )}
     </div>
-  );
-}
-
-/** The quiet "+ Add learner" button on a class card; opens the picker in a dialog. */
-export function AddLearnerButton({
-  classId,
-  className,
-  candidates,
-  inClass,
-}: {
-  classId: string;
-  className: string;
-  candidates: Candidate[];
-  inClass: string[];
-}) {
-  const t = useTranslations("Admin.classes");
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={t("card.addLabel", { name: className })}
-        className="relative z-10 inline-flex min-h-10 items-center gap-1.5 rounded-pill border border-line/50 bg-white px-3.5 text-sm font-bold text-brand hover:border-brand hover:bg-surface"
-      >
-        <Plus aria-hidden size={16} weight="bold" />
-        {t("card.addLearner")}
-      </button>
-      {open && (
-        <Modal
-          title={t("detail.addLearner")}
-          description={className}
-          closeLabel={t("close")}
-          onClose={() => setOpen(false)}
-        >
-          <AddLearnerPicker
-            classId={classId}
-            candidates={candidates}
-            inClass={inClass}
-            autoFocus
-            onDone={() => setOpen(false)}
-          />
-        </Modal>
-      )}
-    </>
   );
 }

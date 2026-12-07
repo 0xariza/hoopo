@@ -24,11 +24,8 @@ test.describe("Classes", () => {
     await expect(page.getByRole("combobox", { name: t.detail.addLearner })).toHaveCount(0);
 
     await page.goto("/en/admin/classes");
-    await expect(
-      page
-        .getByRole("listitem")
-        .filter({ hasText: "Morning A2" })
-        .filter({ hasText: /of \d seats/ }),
-    ).toContainText(t.card.classFull);
+    const row = page.getByRole("listitem").filter({ hasText: "Morning A2" });
+    await expect(row).toContainText(t.state.full);
+    await expect(row).toContainText("2/2 seats");
   });
 });

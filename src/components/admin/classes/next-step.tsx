@@ -120,11 +120,8 @@ export function NextStepCard({
     eyebrow = t("next.homework");
     actions = (
       <>
-        <Link href={`/admin/sessions/${s!.id}?step=homework`} className={main}>
+        <Link href={`/admin/sessions/${s!.id}`} className={main}>
           <NotePencil aria-hidden size={20} />
-          {t("detail.giveHomework")}
-        </Link>
-        <Link href={`/admin/sessions/${s!.id}`} className={second}>
           {t("detail.afterClass")}
         </Link>
       </>

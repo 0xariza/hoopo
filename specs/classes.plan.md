@@ -13,8 +13,9 @@ The app generates every session, shows the last one, and links sessions to stati
 A class page's "Path" tab shows a "Class path" card; `/admin/classes/[id]/path` adds or edits the path (stations
 with held sessions are locked; upcoming sessions move on their own).
 
-`/admin/classes` opens with stat tiles, two charts and class cards (the whole card opens the class; a
-quiet "Add learner" button opens a searchable picker). The class page has a navy "next step" card (progress and the one
+`/admin/classes` opens with four stat tiles, then a search box (class or learner name), level, type and
+sort controls over a compact list: one short row per class on phones, a sortable table on desktop.
+Learners are added on the class page. The class page has a navy "next step" card (progress and the one
 thing to do now: enter the room from 10 minutes before the start, mark attendance, give homework for
 the last held session, or prepare the next board), the details, and four tabs: Sessions (grouped into
 "Needs you", "Upcoming" and "Past"; each row shows its actions as buttons, the main one for its state
@@ -72,28 +73,17 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
    (with Sara as learner) - expect: the alert "Clashes with Morning A2 on …" - expect: the schedule
    step is open again
 
-#### 1.4. add-learner-from-card
-
-**File:** `e2e/classes/add-learner-from-card.spec.ts`
-
-**Steps:**
-
-1. With a group class (capacity 2) and learners Sara and Arash, open `/en/admin/classes`, press "Add a
-   learner to Morning A2" - expect: a dialog with a search box
-2. Type "0919" - expect: only Arash is listed; pick him and press "Add to class" - expect: the card
-   shows "1 of 2 seats"
-
-#### 1.5. full-class-takes-nobody
+#### 1.4. full-class-takes-nobody
 
 **File:** `e2e/classes/full-class-takes-nobody.spec.ts`
 
 **Steps:**
 
 1. With a full group class, open its page's Learners tab - expect: "The class is full. Raise its capacity in Edit
-   class to add more." and no search box - expect: the card on `/en/admin/classes` says "Class is
-   full"
+   class to add more." and no search box - expect: its row on `/en/admin/classes` says "Full" and
+   "2/2 seats"
 
-#### 1.6. cancel-session-and-add-make-up
+#### 1.5. cancel-session-and-add-make-up
 
 **File:** `e2e/classes/cancel-session-and-add-make-up.spec.ts`
 
@@ -106,7 +96,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
    free one - expect: "You're free: …"; press "Add make-up session" - expect: back on the class page
    with "Make-up for session 1" - expect: session 1 no longer offers "Add replacement"
 
-#### 1.7. mark-session-held-with-attendance
+#### 1.6. mark-session-held-with-attendance
 
 **File:** `e2e/classes/mark-session-held-with-attendance.spec.ts`
 
@@ -117,7 +107,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 2. Press "Mark attendance" on session 1, set the second learner to "Excused" - expect: "Charged for this session: 1 of
    2"; press "Confirm: session held" - expect: "1 present · 0 absent (charged) · 1 excused"
 
-#### 1.8. move-learner-to-another-class
+#### 1.7. move-learner-to-another-class
 
 **File:** `e2e/classes/move-learner-to-another-class.spec.ts`
 
@@ -128,7 +118,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
    A's learners - expect: her profile's Classes
    card shows B "In class" and A "Ended"
 
-#### 1.9. next-course-only-after-the-last-session
+#### 1.8. next-course-only-after-the-last-session
 
 **File:** `e2e/classes/next-course-only-after-the-last-session.spec.ts`
 
@@ -140,7 +130,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
    with the level one higher and the same learners; press "Create class" - expect: the new class page
    with the same learners
 
-#### 1.10. persian-class-form
+#### 1.9. persian-class-form
 
 **File:** `e2e/classes/persian-class-form.spec.ts`
 
@@ -149,7 +139,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 1. Open `/fa/admin/classes/new` - expect: the heading "کلاس جدید" - expect: the page is right-to-left
 2. Fill the name and tuition, go to the schedule step, add a day and open "تاریخ شروع" - expect: a Persian calendar (Jalali month name, Persian digits)
 
-#### 1.11. student-cannot-open-classes
+#### 1.10. student-cannot-open-classes
 
 **File:** `e2e/access/student-cannot-open-classes.spec.ts`
 
@@ -157,7 +147,7 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 
 1. Log in as Sara (student), open `/en/admin/classes` - expect: the URL is `/en/app`
 
-#### 1.12. add-class-path
+#### 1.11. add-class-path
 
 **File:** `e2e/classes/add-class-path.spec.ts`
 
