@@ -52,7 +52,9 @@ class SlotTaken extends Error {}
  */
 export async function bookLevelCheck(
   input: BookingInput,
-): Promise<{ ok: true; startsAt: Date; code: string } | { ok: false; error: "slot_taken" }> {
+): Promise<
+  { ok: true; teacherId: string; startsAt: Date; code: string } | { ok: false; error: "slot_taken" }
+> {
   const { slotId, ...lead } = input;
   const code = generateToken();
   try {
@@ -78,7 +80,7 @@ export async function bookLevelCheck(
         )
         .returning({ startsAt: levelCheckSlots.startsAt });
       if (!slot) throw new SlotTaken();
-      return { ok: true as const, startsAt: slot.startsAt, code };
+      return { ok: true as const, teacherId: owner.teacherId, startsAt: slot.startsAt, code };
     });
   } catch (e) {
     if (e instanceof SlotTaken) return { ok: false, error: "slot_taken" };

@@ -1,7 +1,7 @@
 "use server";
 
 import { and, eq } from "drizzle-orm";
-import { refresh } from "next/cache";
+import { changed } from "../realtime/changed";
 import { z } from "zod";
 import { db } from "@/db";
 import { invoices } from "@/db/schema";
@@ -41,8 +41,8 @@ export type BillingFormState = {
 };
 
 const bool = (form: FormData, key: string) => form.get(key) === "on";
-const done = (): BillingFormState => {
-  refresh();
+const done = async (): Promise<BillingFormState> => {
+  await changed();
   return { status: "success" };
 };
 
@@ -93,7 +93,7 @@ export async function removeAdjustmentAction(form: FormData): Promise<void> {
     lineId: text(form, "lineId"),
   });
   if (ids.success) await removeAdjustment(teacherId, ids.data.invoiceId, ids.data.lineId);
-  refresh();
+  await changed();
 }
 
 export async function setExemptAction(form: FormData): Promise<void> {
@@ -110,7 +110,7 @@ export async function setExemptAction(form: FormData): Promise<void> {
       text(form, "exempt") === "on",
     );
   }
-  refresh();
+  await changed();
 }
 
 export async function recordPaymentAction(
@@ -181,7 +181,7 @@ export async function remindAction(form: FormData): Promise<void> {
       .where(and(eq(invoices.id, id.data), eq(invoices.teacherId, teacherId)));
     if (own) await notifyReminder(own.id, "overdue", `manual:${tehranDateKey(new Date())}`, true);
   }
-  refresh();
+  await changed();
 }
 
 export async function saveSettingsAction(

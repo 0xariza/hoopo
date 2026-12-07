@@ -1,6 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { AreaShell, AreaSkeleton } from "@/components/area-shell";
+import { LiveRefresh } from "@/components/live-refresh";
 import type { Locale } from "@/i18n/routing";
 import { formatNumber } from "@/lib/format";
 import { requireTeacher } from "@/server/auth/current";
@@ -61,6 +62,7 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
         { href: "/admin/my-page", label: t("nav.myPage"), icon: "page", more: true },
       ]}
     >
+      <LiveRefresh />
       {children}
     </AreaShell>
   );

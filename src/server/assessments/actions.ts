@@ -1,6 +1,6 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { changed } from "../realtime/changed";
 import { requireStudent, requireTeacher } from "../auth/current";
 import { text } from "../forms";
 
@@ -36,14 +36,14 @@ export async function saveAssessmentAction(
   if (!parsed.success) return { status: "error", error: "invalid" };
   const saved = await saveAssessment(teacherId, parsed.data);
   if (!saved.ok) return { status: "error", error: saved.error };
-  refresh();
+  await changed();
   return { status: "success" };
 }
 
 export async function openAssessmentAction(form: FormData): Promise<void> {
   const { teacherId } = await requireTeacher();
   await setAssessmentOpen(teacherId, text(form, "sessionId"), text(form, "open") === "1");
-  refresh();
+  await changed();
 }
 
 export async function markAnswerAction(form: FormData): Promise<void> {
@@ -53,7 +53,7 @@ export async function markAnswerAction(form: FormData): Promise<void> {
     studentId: text(form, "studentId"),
     score: Number(text(form, "score")),
   });
-  refresh();
+  await changed();
 }
 
 export async function publishResultAction(form: FormData): Promise<void> {
@@ -63,7 +63,7 @@ export async function publishResultAction(form: FormData): Promise<void> {
     studentId: text(form, "studentId"),
     feedback: text(form, "feedback").trim().slice(0, 2000) || null,
   });
-  refresh();
+  await changed();
 }
 
 /** Answers arrive as `c:<questionId>` (choice index) or `t:<questionId>` (text). */
@@ -83,6 +83,6 @@ export async function submitAssessmentAction(
   if (!answers.success) return { status: "error", error: "invalid" };
   const done = await submitAssessment(user.id, text(form, "assessmentId"), answers.data);
   if (!done.ok) return { status: "error", error: done.error };
-  refresh();
+  await changed();
   return { status: "success" };
 }

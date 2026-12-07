@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { isCronRequest } from "@/server/auth/cron";
 import { runBillingSweepForAll } from "@/server/billing/sweep";
+import { EVERYONE, publish } from "@/server/realtime/bus";
 
 /**
  * Daily finance job, called by the VPS's host cron (infra/billing.sh): last month's drafts and the
@@ -12,5 +13,7 @@ export async function POST(request: Request) {
     return new Response(null, { status: 401 });
   }
   const result = await runBillingSweepForAll();
+  // New invoices and reminders: open pages reload.
+  publish([EVERYONE]);
   return Response.json(result, { status: result.failed ? 500 : 200 });
 }

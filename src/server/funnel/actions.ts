@@ -1,6 +1,7 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { publish } from "../realtime/bus";
+import { changed } from "../realtime/changed";
 import { z } from "zod";
 import { requireTeacher } from "../auth/current";
 import { fieldErrors, formLocale, text } from "../forms";
@@ -72,9 +73,10 @@ export async function bookLevelCheckAction(_: FormState, form: FormData): Promis
   const result = await bookLevelCheck(parsed.data);
   if (!result.ok) {
     // Someone else took it: reload the calendar so the visitor sees what's still free.
-    refresh();
+    await changed();
     return { status: "error", error: result.error, values: { ...values, slotId: "" } };
   }
+  publish([result.teacherId]);
   return { status: "success", link: levelCheckUrl(result.code) };
 }
 
@@ -120,7 +122,7 @@ export async function addSlotAction(_: FormState, form: FormData): Promise<FormS
   }
   const result = await addSlot(teacherId, parsed.data);
   if (!result.ok) return { status: "error", error: result.error, values };
-  refresh();
+  await changed();
   // Keep the chosen day so Mona can add several times on it in a row.
   return { status: "success", values: { date: values.date, time: "" } };
 }
@@ -130,7 +132,7 @@ export async function removeSlotAction(form: FormData): Promise<void> {
   const slotId = z.uuid().safeParse(text(form, "slotId"));
   if (!slotId.success) return;
   await removeFreeSlot(teacherId, slotId.data);
-  refresh();
+  await changed();
 }
 
 /** Mona gives an open time to someone on her list (`leadId`) or to a new person (name, phone). */
@@ -151,7 +153,7 @@ export async function assignSlotAction(_: FormState, form: FormData): Promise<Fo
     return { status: "error", fieldErrors: fieldErrors(parsed.error.issues), values };
   }
   const result = await assignSlot(teacherId, parsed.data);
-  refresh();
+  await changed();
   return result.ok ? { status: "success" } : { status: "error", error: result.error, values };
 }
 
@@ -177,6 +179,6 @@ export async function cancelBookingAction(_: FormState, form: FormData): Promise
   const slotId = z.uuid().safeParse(text(form, "slotId"));
   if (!slotId.success) return { status: "error", error: "slot_taken" };
   const ok = await cancelBooking(teacherId, slotId.data);
-  refresh();
+  await changed();
   return ok ? { status: "success" } : { status: "error", error: "slot_taken" };
 }

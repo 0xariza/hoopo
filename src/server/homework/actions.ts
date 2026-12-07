@@ -1,6 +1,6 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { announce, changed } from "../realtime/changed";
 import { z } from "zod";
 import { redirect } from "@/i18n/navigation";
 import { requireStudent, requireTeacher } from "../auth/current";
@@ -43,7 +43,7 @@ export async function assignHomeworkAction(
     uploadedFiles(form, "files"),
   );
   if (!result.ok) return { status: "error", error: result.error };
-  refresh();
+  await changed();
   return { status: "success" };
 }
 
@@ -63,7 +63,7 @@ export async function saveCoveredAction(
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error.issues) };
   const saved = await saveCovered(teacherId, parsed.data);
   if (!saved) return { status: "error", error: "not_held" };
-  refresh();
+  await changed();
   return { status: "success" };
 }
 
@@ -77,7 +77,7 @@ export async function sendAfterClassAction(
   if (!id.success) return { status: "error", error: "not_held" };
   const result = await sendAfterClass(teacherId, id.data);
   if (!result.ok) return { status: "error", error: result.error };
-  refresh();
+  await changed();
   return { status: "success" };
 }
 
@@ -85,7 +85,7 @@ export async function deleteAssignmentAction(form: FormData): Promise<void> {
   const { teacherId } = await requireTeacher();
   const id = z.uuid().safeParse(text(form, "id"));
   if (id.success) await deleteAssignment(teacherId, id.data);
-  refresh();
+  await changed();
 }
 
 export async function reviewAction(
@@ -103,6 +103,7 @@ export async function reviewAction(
   const result = await reviewSubmission(teacherId, parsed.data);
   if (!result.ok) return { status: "error", error: result.error };
   const locale = formLocale(form);
+  await announce();
   return redirect({
     href: result.nextId ? `/admin/homework/${result.nextId}` : "/admin/homework",
     locale,
@@ -123,6 +124,6 @@ export async function submitAnswerAction(
 
   const result = await submitAnswer(user.id, parsed.data, uploadedFiles(form, "files"));
   if (!result.ok) return { status: "error", error: result.error };
-  refresh();
+  await changed();
   return { status: "success" };
 }

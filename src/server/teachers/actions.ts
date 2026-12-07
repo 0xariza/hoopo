@@ -1,6 +1,6 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { changed } from "../realtime/changed";
 import { z } from "zod";
 import { requireOwner, requireTeacher } from "../auth/current";
 import { fieldErrors, text } from "../forms";
@@ -41,7 +41,7 @@ export async function createTeacherAction(
   const result = await createTeacher(parsed.data);
   if (!result.ok) return { status: "error", error: result.error, values };
   const link = await issueLink(result.userId, "activation", "fa", owner.id);
-  refresh();
+  await changed();
   return { status: "success", link, phone: parsed.data.phone };
 }
 
@@ -63,7 +63,7 @@ export async function setTeacherActiveAction(form: FormData): Promise<void> {
   const id = z.uuid().safeParse(text(form, "id"));
   if (!id.success) return;
   await setTeacherActive(id.data, text(form, "active") === "1");
-  refresh();
+  await changed();
 }
 
 export type MyPageState = {
@@ -81,6 +81,6 @@ export async function updateMyPageAction(_: MyPageState, form: FormData): Promis
     return { status: "error", fieldErrors: fieldErrors(parsed.error.issues), values };
   }
   await updateMyPage(teacherId, parsed.data);
-  refresh();
+  await changed();
   return { status: "success", values };
 }

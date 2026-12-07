@@ -1,6 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { AreaShell, AreaSkeleton } from "@/components/area-shell";
+import { LiveRefresh } from "@/components/live-refresh";
 import type { Locale } from "@/i18n/routing";
 import { formatNumber } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
@@ -40,6 +41,7 @@ async function StudentGate({ children }: { children: React.ReactNode }) {
         },
       ]}
     >
+      <LiveRefresh />
       {children}
     </AreaShell>
   );

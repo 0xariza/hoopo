@@ -16,6 +16,7 @@ export const RESERVED_SLUGS = new Set([
   "b",
   "j",
   "l",
+  "g",
   "admin",
   "app",
   "owner",

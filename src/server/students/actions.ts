@@ -1,6 +1,6 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { announce, changed } from "../realtime/changed";
 import { z } from "zod";
 import { redirect } from "@/i18n/navigation";
 import { requireTeacher } from "../auth/current";
@@ -61,6 +61,7 @@ export async function createLearnerAction(
     }
     // Saved, but the login couldn't be made (e.g. a shared learner): the profile shows why.
   }
+  await announce();
   return redirect({ href: `/admin/students/${result.id}`, locale: formLocale(form) });
 }
 
@@ -82,6 +83,7 @@ export async function updateLearnerAction(
     const existingId = result.error === "phone_taken" ? result.existingId : undefined;
     return { status: "error", error: result.error, existingId, values };
   }
+  await announce();
   return redirect({ href: `/admin/students/${id.data}`, locale: formLocale(form) });
 }
 
@@ -92,7 +94,7 @@ export async function setLearnerStatusAction(form: FormData): Promise<void> {
   const parsed = statusInput.safeParse({ id: text(form, "id"), status: text(form, "status") });
   if (!parsed.success) return;
   await setLearnerStatus(teacherId, parsed.data.id, parsed.data.status);
-  refresh();
+  await changed();
 }
 
 export type RemoveLearnerState = { error?: "not_found" | "has_records" };
@@ -106,6 +108,7 @@ export async function removeLearnerAction(
   if (!id.success) return { error: "not_found" };
   const result = await removeLearner(teacherId, id.data);
   if (!result.ok) return { error: result.error };
+  await announce();
   return redirect({ href: "/admin/students", locale: formLocale(form) });
 }
 
@@ -114,7 +117,7 @@ export async function markLeadLostAction(form: FormData): Promise<void> {
   const leadId = z.uuid().safeParse(text(form, "leadId"));
   if (!leadId.success) return;
   await markLeadLost(teacherId, leadId.data);
-  refresh();
+  await changed();
 }
 
 /** Error keys map to messages under `Admin.learners.login.errors`. */
@@ -131,7 +134,7 @@ async function loginLinkAction(
   const id = z.uuid().safeParse(text(form, "id"));
   if (!id.success) return { status: "error", error: "not_found" };
   const result = await issue(teacher.teacherId, id.data, teacher.id);
-  refresh();
+  await changed();
   if (!result.ok) return { status: "error", error: result.error };
   const { url, kind, expiresAt } = result;
   return { status: "success", link: { url, kind, expiresAt } };

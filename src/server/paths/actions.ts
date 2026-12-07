@@ -1,6 +1,6 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { announce, changed } from "../realtime/changed";
 import { redirect } from "@/i18n/navigation";
 import { requireStudent, requireTeacher } from "../auth/current";
 import { uploadedFiles } from "../files/storage";
@@ -38,6 +38,7 @@ export async function createSourceAction(
   });
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error.issues) };
   const id = await createSource(parsed.data, teacherId);
+  await announce();
   return redirect({ href: `/admin/sources/${id}`, locale: formLocale(form) });
 }
 
@@ -55,7 +56,7 @@ export async function saveStationAction(
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error.issues) };
   if (!(await saveStation(teacherId, text(form, "stationId"), parsed.data)))
     return { status: "error", error: "notFound" };
-  refresh();
+  await changed();
   return { status: "success" };
 }
 
@@ -68,20 +69,23 @@ const sourcePage = (form: FormData, stationId: string) =>
 export async function addStationAction(form: FormData) {
   const { teacherId } = await requireTeacher();
   const id = await addStationAfter(teacherId, text(form, "stationId"));
-  if (id) sourcePage(form, id);
+  if (!id) return;
+  await announce();
+  sourcePage(form, id);
 }
 
 export async function moveStationAction(form: FormData) {
   const { teacherId } = await requireTeacher();
   const dir = text(form, "dir") === "up" ? -1 : 1;
   await moveStation(teacherId, text(form, "stationId"), dir);
-  refresh();
+  await changed();
 }
 
 export async function deleteStationAction(form: FormData) {
   const { teacherId } = await requireTeacher();
-  if ((await deleteStation(teacherId, text(form, "stationId"))) === "ok")
-    sourcePage(form, text(form, "nextId"));
+  if ((await deleteStation(teacherId, text(form, "stationId"))) !== "ok") return;
+  await announce();
+  sourcePage(form, text(form, "nextId"));
 }
 
 /** Adds or edits an existing class's path. Error keys map to `Admin.paths.errors`. */
@@ -91,7 +95,7 @@ export async function savePathAction(_: SourceFormState, form: FormData): Promis
   if (!parsed.success) return { status: "error", error: parsed.error.issues[0]?.message ?? "path" };
   const error = await saveClassPath(teacherId, text(form, "classId"), parsed.data);
   if (error) return { status: "error", error };
-  refresh();
+  await changed();
   return { status: "success" };
 }
 
@@ -116,7 +120,7 @@ export async function saveStationCheckAction(
   if (!parsed.success) return { status: "error", error: "invalid" };
   const saved = await saveStationCheck(teacherId, parsed.data);
   if (!saved.ok) return { status: "error", error: saved.error };
-  refresh();
+  await changed();
   return { status: "success" };
 }
 
@@ -130,6 +134,6 @@ export async function saveRecordingAction(
   if (!parsed.success) return { status: "error", error: "empty" };
   const saved = await saveRecording(user.id, parsed.data.kind, uploadedFiles(form, "files"));
   if (!saved.ok) return { status: "error", error: saved.error };
-  refresh();
+  await changed();
   return { status: "success" };
 }

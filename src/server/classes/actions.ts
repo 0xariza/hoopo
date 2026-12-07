@@ -1,6 +1,6 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { announce, changed } from "../realtime/changed";
 import { z } from "zod";
 import { redirect } from "@/i18n/navigation";
 import { requireTeacher } from "../auth/current";
@@ -81,6 +81,7 @@ export async function createClassAction(
       error: result.error,
       clash: "clash" in result ? result.clash : undefined,
     };
+  await announce();
   return redirect({ href: `/admin/classes/${result.id}`, locale: formLocale(form) });
 }
 
@@ -103,6 +104,7 @@ export async function updateClassAction(
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error.issues) };
   const result = await updateClass(teacherId, id.data, parsed.data);
   if (!result.ok) return { status: "error", error: result.error };
+  await announce();
   return redirect({ href: `/admin/classes/${id.data}`, locale: formLocale(form) });
 }
 
@@ -128,6 +130,7 @@ export async function rescheduleClassAction(
       clash: "clash" in result ? result.clash : undefined,
       min: "min" in result ? result.min : undefined,
     };
+  await announce();
   return redirect({ href: `/admin/classes/${id.data}`, locale: formLocale(form) });
 }
 
@@ -140,13 +143,15 @@ export async function deleteClassAction(
   if (!id.success) return { status: "error", error: "not_found" };
   const result = await deleteClass(teacherId, id.data);
   if (!result.ok) return { status: "error", error: result.error };
+  await announce();
   return redirect({ href: "/admin/classes", locale: formLocale(form) });
 }
 
 export async function archiveClassAction(form: FormData): Promise<void> {
   const { teacherId } = await requireTeacher();
   const id = z.uuid().safeParse(text(form, "id"));
-  if (!id.success || !(await archiveClass(teacherId, id.data))) return refresh();
+  if (!id.success || !(await archiveClass(teacherId, id.data))) return changed();
+  await announce();
   redirect({ href: "/admin/classes", locale: formLocale(form) });
 }
 
@@ -160,7 +165,7 @@ export async function enrollAction(_: ClassFormState, form: FormData): Promise<C
   });
   if (!parsed.success) return { status: "error", error: "unavailable" };
   const result = await enroll(teacherId, parsed.data.classId, parsed.data.studentId);
-  refresh();
+  await changed();
   return result.ok ? { status: "success" } : { status: "error", error: result.error };
 }
 
@@ -171,7 +176,7 @@ export async function endEnrollmentAction(form: FormData): Promise<void> {
     studentId: text(form, "studentId"),
   });
   if (parsed.success) await endEnrollment(teacherId, parsed.data.classId, parsed.data.studentId);
-  refresh();
+  await changed();
 }
 
 export async function moveLearnerAction(
@@ -195,7 +200,7 @@ export async function moveLearnerAction(
     : 0;
   const credit = asked.success ? Math.min(asked.data, paid) : 0;
   const result = await moveLearner(teacherId, classId, toClassId, studentId, new Date(), credit);
-  refresh();
+  await changed();
   return result.ok ? { status: "success" } : { status: "error", error: result.error };
 }
 
@@ -210,7 +215,7 @@ export async function cancelSessionAction(
   });
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error.issues) };
   const ok = await cancelSession(teacherId, parsed.data.sessionId, parsed.data.reason);
-  refresh();
+  await changed();
   return ok ? { status: "success" } : { status: "error", error: "not_cancellable" };
 }
 
@@ -225,7 +230,7 @@ export async function markHeldAction(_: ClassFormState, form: FormData): Promise
   const parsed = attendanceSchema.safeParse({ sessionId: text(form, "sessionId"), marks });
   if (!parsed.success) return { status: "error", error: "attendance" };
   const result = await markHeld(teacherId, parsed.data.sessionId, parsed.data.marks);
-  refresh();
+  await changed();
   return result.ok ? { status: "success" } : { status: "error", error: result.error };
 }
 
@@ -247,6 +252,7 @@ export async function addMakeupAction(_: ClassFormState, form: FormData): Promis
       error: result.error,
       clash: "clash" in result ? result.clash : undefined,
     };
+  await announce();
   return redirect({ href: `/admin/classes/${parsed.data.classId}`, locale: formLocale(form) });
 }
 
@@ -263,7 +269,7 @@ export async function moveSessionAction(
   });
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error.issues) };
   const result = await moveSession(teacherId, parsed.data);
-  refresh();
+  await changed();
   if (result.ok) return { status: "success" };
   return {
     status: "error",
