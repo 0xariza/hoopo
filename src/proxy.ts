@@ -42,6 +42,9 @@ export default async function proxy(request: NextRequest) {
   if (slug && !RESERVED_SLUGS.has(slug[2]) && !(await teacherPage(slug[2], "en"))) {
     const url = request.nextUrl.clone();
     url.pathname = `/${slug[1]}/_/not-found`;
+    // Next turns 127.0.0.1 into "localhost" here, so in production (HOSTNAME=127.0.0.1) it serves
+    // the rewrite by calling itself; behind Caddy the URL says https, but the app speaks plain http.
+    url.protocol = "http:";
     return NextResponse.rewrite(url);
   }
 
