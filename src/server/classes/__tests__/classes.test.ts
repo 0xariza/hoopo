@@ -19,7 +19,7 @@ import {
   scheduleSchema,
   updateClass,
 } from "../classes";
-import { classStats, learnerClasses } from "../stats";
+import { classOverview, learnerClasses } from "../stats";
 
 /** Mona's teacher id: every class and learner here is hers unless a test says otherwise. */
 let tid: string;
@@ -310,13 +310,22 @@ describe("listing and stats", () => {
       { weekday: 0, minutes: 480 },
       { weekday: 2, minutes: 480 },
     ]);
-    const stats = await classStats(tid, cards);
+    const stats = await classOverview(tid, cards, now);
     expect(stats).toMatchObject({
-      running: { total: 1, group: 1, private: 0 },
-      seats: { taken: 2, total: 2 },
-      full: 1,
-      byLevel: { A2: 2, B1: 0 },
+      freeSeats: 0,
+      todo: { toMark: 0, toReview: 0 },
+      // Enrolling issues each learner a course invoice of 6,500,000.
+      owed: { total: 13_000_000, learners: 2, overdue: 0 },
+      attendance: { rate: null, absences: 0 },
     });
+    expect(stats.byClass[id]).toMatchObject({
+      toMark: 0,
+      owed: 13_000_000,
+      attendance: null,
+      toReview: 0,
+    });
+    expect(stats.byClass[id].sessions.held).toBe(0);
+    expect(stats.byClass[id].next).not.toBeNull();
     expect(stats.withoutClass.map((s) => s.id)).toEqual([idle]);
   });
 });

@@ -9,7 +9,7 @@ import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
 import { requireTeacher } from "@/server/auth/current";
 import { listCandidates, listClasses } from "@/server/classes/classes";
-import { classStats } from "@/server/classes/stats";
+import { classOverview } from "@/server/classes/stats";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Admin.classes");
@@ -40,7 +40,8 @@ async function Classes({
     listClasses(teacherId),
     listCandidates(teacherId),
   ]);
-  const stats = await classStats(teacherId, cards);
+  const now = new Date();
+  const stats = await classOverview(teacherId, cards, now);
   const running = cards.filter((c) => c.state === "open" || c.state === "full").length;
 
   return (
@@ -55,8 +56,14 @@ async function Classes({
           {t("add")}
         </Link>
       </header>
-      {cards.length > 0 && <ClassStats stats={stats} cards={cards} locale={locale} />}
-      <ClassList cards={cards} filter={filter} candidates={candidates} />
+      {cards.length > 0 && <ClassStats stats={stats} locale={locale} />}
+      <ClassList
+        cards={cards}
+        filter={filter}
+        people={candidates}
+        insights={stats.byClass}
+        now={now}
+      />
     </div>
   );
 }

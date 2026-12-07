@@ -1,161 +1,147 @@
 import {
-  ChalkboardTeacher,
-  Chair,
-  UsersThree,
+  CalendarCheck,
+  ClipboardText,
+  UserCheck,
+  Wallet,
   WarningCircle,
 } from "@phosphor-icons/react/dist/ssr";
+import type { Icon } from "@phosphor-icons/react";
 import { getTranslations } from "next-intl/server";
-import { StatCard } from "@/components/area/stat-card";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
-import { formatNumber } from "@/lib/format";
-import { classTitle, learnerNames } from "@/lib/names";
-import { cefrLevels, type ClassCard } from "@/server/classes/classes";
-import type { ClassStats as Stats } from "@/server/classes/stats";
+import { formatNumber, formatTime, formatToman } from "@/lib/format";
+import { learnerNames } from "@/lib/names";
+import type { ClassOverview } from "@/server/classes/stats";
 
-const card = "rounded-card border border-hairline bg-white p-6";
-const heading = "font-sans text-lg font-extrabold normal-case tracking-normal";
+const tones = {
+  teal: "bg-mist text-brand",
+  green: "bg-[#ddf5e8] text-[#14613a]",
+  sand: "bg-[#fcefd3] text-[#8a520e]",
+  cinnamon: "bg-cinnamon-soft text-cinnamon-ink",
+} as const;
 
-/** Stat tiles and the two charts at the top of the classes page. */
-export async function ClassStats({
-  stats,
-  cards,
-  locale,
+/** One number that leads somewhere: the whole tile is a link. */
+function Tile({
+  href,
+  icon: IconComponent,
+  tone,
+  label,
+  value,
+  detail,
 }: {
-  stats: Stats;
-  cards: ClassCard[];
-  locale: Locale;
+  /** Where to act on it; without one the tile is plain. */
+  href?: string;
+  icon: Icon;
+  tone: keyof typeof tones;
+  label: string;
+  value: string;
+  detail: string;
 }) {
+  const body = (
+    <>
+      <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${tones[tone]}`}>
+        <IconComponent aria-hidden size={22} />
+      </span>
+      <span className="min-w-0 leading-snug">
+        <span className="block text-sm">{label}</span>
+        <span className="block font-heading text-xl text-ocean sm:text-2xl">{value}</span>
+        <span className="block text-sm">{detail}</span>
+      </span>
+    </>
+  );
+  const box =
+    "flex flex-col items-start gap-2 rounded-card border border-hairline bg-white p-4 sm:flex-row sm:gap-3";
+  return href ? (
+    <Link href={href} className={`${box} transition hover:border-brand hover:shadow-sm`}>
+      {body}
+    </Link>
+  ) : (
+    <div className={box}>{body}</div>
+  );
+}
+
+/** What the teacher needs to know about their running classes, each tile linking to where to act. */
+export async function ClassStats({ stats, locale }: { stats: ClassOverview; locale: Locale }) {
   const t = await getTranslations("Admin.classes");
   const n = (v: number) => formatNumber(v, locale);
+  const percent = (r: number) =>
+    new Intl.NumberFormat(locale === "fa" ? "fa-IR" : "en", { style: "percent" }).format(r);
+  const rate = stats.attendance.rate;
+  const todo = stats.todo.toMark + stats.todo.toReview;
   const sep = locale === "fa" ? "، " : ", ";
-  const running = cards.filter((c) => c.state === "open" || c.state === "full");
-  const maxLevel = Math.max(1, ...cefrLevels.map((l) => stats.byLevel[l]));
-  const firstIdle = stats.withoutClass[0];
+  const idle = stats.withoutClass;
+  const idleNames = idle
+    .slice(0, 3)
+    .map((p) => learnerNames(p, locale).primary)
+    .join(sep);
+  const idleText = `${t("stats.idle", { count: idle.length, names: idleNames })} · ${t("stats.idleSeats", { count: stats.freeSeats })}`;
 
   return (
-    <>
-      <section aria-label={t("stats.label")} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          icon={ChalkboardTeacher}
-          tone="blue"
-          label={t("stats.running")}
-          value={n(stats.running.total)}
-          detail={t("stats.runningDetail", {
-            group: n(stats.running.group),
-            private: n(stats.running.private),
-          })}
+    <div className="space-y-3">
+      <section aria-label={t("stats.label")} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Tile
+          href="/admin/schedule"
+          icon={CalendarCheck}
+          tone="teal"
+          label={t("stats.week")}
+          value={t("stats.weekValue", { count: stats.week.sessions })}
+          detail={
+            stats.week.firstToday
+              ? t("stats.weekToday", {
+                  count: stats.week.today,
+                  time: formatTime(stats.week.firstToday, locale),
+                })
+              : t("stats.weekNoToday")
+          }
         />
-        <StatCard
-          icon={Chair}
-          tone="green"
-          label={t("stats.seats")}
-          value={t("stats.seatsValue", {
-            taken: n(stats.seats.taken),
-            total: n(stats.seats.total),
-          })}
-          detail={t("stats.seatsDetail", { count: stats.seats.total - stats.seats.taken })}
+        <Tile
+          icon={UserCheck}
+          tone={rate == null || rate >= 0.8 ? "green" : "sand"}
+          label={t("stats.attendance")}
+          value={rate == null ? "—" : percent(rate)}
+          detail={
+            rate == null
+              ? t("stats.noMarks")
+              : t("stats.attendanceDetail", { count: stats.attendance.absences })
+          }
         />
-        <StatCard
-          icon={UsersThree}
-          tone="sand"
-          label={t("stats.full")}
-          value={n(stats.full)}
-          detail={t("stats.fullDetail")}
+        <Tile
+          href="/admin/finance/invoices"
+          icon={Wallet}
+          tone={stats.owed.total ? "cinnamon" : "green"}
+          label={t("stats.owed")}
+          value={formatToman(stats.owed.total, locale)}
+          detail={
+            stats.owed.total
+              ? t("stats.owedDetail", {
+                  learners: stats.owed.learners,
+                  overdue: stats.owed.overdue,
+                })
+              : t("stats.owedNone")
+          }
         />
-        <StatCard
-          icon={WarningCircle}
-          tone="sand"
-          label={t("stats.withoutClass")}
-          value={n(stats.withoutClass.length)}
-          detail={firstIdle ? learnerNames(firstIdle, locale).primary : t("stats.withoutClassNone")}
+        <Tile
+          href="/admin/homework"
+          icon={ClipboardText}
+          tone={todo ? "cinnamon" : "green"}
+          label={t("stats.todo")}
+          value={n(todo)}
+          detail={
+            todo
+              ? t("stats.todoDetail", { mark: stats.todo.toMark, review: stats.todo.toReview })
+              : t("stats.todoNone")
+          }
         />
       </section>
-
-      {running.length > 0 && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section aria-labelledby="fill-title" className={`${card} space-y-4`}>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="fill-title" className={heading}>
-                {t("stats.fillTitle")}
-              </h2>
-              <span className="text-sm">{t("stats.fillSub")}</span>
-            </div>
-            <ul
-              aria-label={t("stats.fillSummary", {
-                list: running
-                  .map((c) => `${classTitle(c, locale)} ${n(c.taken)}/${n(c.capacity)}`)
-                  .join(sep),
-              })}
-              className="space-y-3"
-            >
-              {running.map((c) => (
-                <li
-                  key={c.id}
-                  className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3"
-                >
-                  <Link
-                    href={`/admin/classes/${c.id}`}
-                    className="truncate text-sm font-semibold text-ocean hover:underline"
-                  >
-                    {classTitle(c, locale)}
-                  </Link>
-                  <div aria-hidden="true" className="h-3.5 rounded bg-mist">
-                    <div
-                      className="h-full rounded bg-brand"
-                      style={{ width: `${(c.taken / c.capacity) * 100}%` }}
-                    />
-                  </div>
-                  <strong dir="ltr" className="text-sm text-ocean">
-                    {n(c.taken)}/{n(c.capacity)}
-                  </strong>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section aria-labelledby="level-title" className={card}>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="level-title" className={heading}>
-                {t("stats.levelTitle")}
-              </h2>
-              <span className="text-sm">{t("stats.levelSub")}</span>
-            </div>
-            <div
-              role="img"
-              aria-label={t("stats.levelSummary", {
-                list: cefrLevels.map((l) => `${l} ${n(stats.byLevel[l])}`).join(sep),
-              })}
-              className="mt-5"
-            >
-              <div
-                dir="ltr"
-                className="flex h-40 items-end gap-3 border-b border-line/50 bg-[linear-gradient(var(--color-mist)_1px,transparent_1px)] bg-size-[100%_25%]"
-              >
-                {cefrLevels.map((l) => (
-                  <div
-                    key={l}
-                    className="flex h-full flex-1 flex-col items-center justify-end gap-1"
-                  >
-                    <span className="text-sm font-bold text-ocean">{n(stats.byLevel[l])}</span>
-                    <div
-                      className="w-full max-w-11 rounded-t bg-brand"
-                      style={{ height: `${(stats.byLevel[l] / maxLevel) * 80}%` }}
-                    />
-                  </div>
-                ))}
-              </div>
-              <div dir="ltr" className="mt-2 flex gap-3 text-center text-sm font-bold">
-                {cefrLevels.map((l) => (
-                  <span key={l} className="flex-1">
-                    {l}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </section>
-        </div>
+      {idle.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-[#f3d9a4] bg-[#fdf6e7] px-4 py-3 text-sm text-[#6b4210]">
+          <WarningCircle aria-hidden size={20} className="shrink-0" />
+          <span>{idleText}</span>
+          <Link href="/admin/students" className="ms-auto font-bold text-brand hover:underline">
+            {t("stats.idleLink")}
+          </Link>
+        </p>
       )}
-    </>
+    </div>
   );
 }
