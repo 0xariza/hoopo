@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "room_ended_at" timestamp with time zone;

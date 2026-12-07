@@ -22,6 +22,7 @@ import { SelectMenu, type MenuOption } from "@/components/ui/select-menu";
 import { Link } from "@/i18n/navigation";
 import type { LiveError } from "@/server/live/actions";
 import { captureSize, playTestSound, useMicLevel } from "./hooks";
+import { Field } from "@/components/ui/field";
 import type { ClassroomInfo, JoinChoices } from "./types";
 
 /**
@@ -48,6 +49,9 @@ export function PreJoin({
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [blocked, setBlocked] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // A guest has no account: the name the room shows is the one they type here.
+  const [name, setName] = useState("");
+  const nameMissing = !!info.guest && !name.trim();
 
   const options = useMemo(
     () => ({
@@ -96,6 +100,7 @@ export function PreJoin({
       videoDeviceId: videoId || undefined,
       audioOutputId: outputId || undefined,
       audioOnly,
+      name: info.guest ? name.trim() : undefined,
     });
   };
 
@@ -290,10 +295,22 @@ export function PreJoin({
             </p>
           )}
 
+          {info.guest && (
+            <Field
+              label={t("prejoin.guestName")}
+              name="name"
+              hint={t("prejoin.guestNote")}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={40}
+              autoComplete="name"
+            />
+          )}
+
           <div className="flex flex-col gap-2">
             <button
               type="button"
-              disabled={pending}
+              disabled={pending || nameMissing}
               onClick={() => join(false)}
               className="flex h-14 items-center justify-center gap-2.5 rounded-[14px] bg-cinnamon text-lg font-extrabold text-navy hover:brightness-95 disabled:opacity-70"
             >
@@ -311,7 +328,7 @@ export function PreJoin({
             </button>
             <button
               type="button"
-              disabled={pending}
+              disabled={pending || nameMissing}
               onClick={() => join(true)}
               className="flex min-h-12 items-center justify-center gap-2 rounded-[14px] px-3 font-bold text-teal hover:bg-teal-soft disabled:opacity-70"
             >

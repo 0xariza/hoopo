@@ -1,4 +1,4 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import {
   classes,
@@ -55,13 +55,22 @@ export const roomName = (sessionId: string) => `s_${sessionId}`;
 export const sessionIdOfRoom = (room: string) =>
   /^s_[0-9a-f-]{36}$/i.test(room) ? room.slice(2) : null;
 
-/** The window rule alone: only a scheduled session opens, and only inside the window. */
+/**
+ * The window rule alone: only a scheduled session opens, and only inside the window. Once the
+ * teacher ends the class from the room, only the teacher may come back in.
+ */
 export function windowError(
   role: RoomRole,
-  s: { status: "scheduled" | "held" | "cancelled"; startsAt: Date; endsAt: Date },
+  s: {
+    status: "scheduled" | "held" | "cancelled";
+    startsAt: Date;
+    endsAt: Date;
+    roomEndedAt?: Date | null;
+  },
   now: Date,
 ): RoomError | null {
   if (s.status !== "scheduled") return "closed";
+  if (role !== "teacher" && s.roomEndedAt) return "ended";
   const { opensAt, closesAt } = roomWindow(role, s);
   if (now < opensAt) return "tooEarly";
   if (now > closesAt) return "ended";
@@ -97,6 +106,7 @@ export async function roomFor(
       kind: sessions.kind,
       startsAt: sessions.startsAt,
       endsAt: sessions.endsAt,
+      roomEndedAt: sessions.roomEndedAt,
       classId: sessions.classId,
       nameFa: classes.nameFa,
       nameEn: classes.nameEn,
@@ -185,7 +195,10 @@ export async function learnerPlace(
   return place ? learner : null;
 }
 
-/** Where a class's share link (`/j/<classId>`) goes: its current or next regular session. */
+/**
+ * The session a class's share link is for: its current or next regular session that the teacher
+ * hasn't ended yet. (`/j/<classId>` links from before guest links go here too.)
+ */
 export async function shareLinkSession(classId: string, now = new Date()) {
   if (!/^[0-9a-f-]{36}$/i.test(classId)) return null;
   const [s] = await db
@@ -196,12 +209,18 @@ export async function shareLinkSession(classId: string, now = new Date()) {
         eq(sessions.classId, classId),
         eq(sessions.kind, "class"),
         eq(sessions.status, "scheduled"),
+        isNull(sessions.roomEndedAt),
         gt(sessions.endsAt, now),
       ),
     )
     .orderBy(asc(sessions.startsAt))
     .limit(1);
   return s?.id ?? null;
+}
+
+/** The teacher ended the class from the room: learners and guests can't come back in. */
+export async function recordRoomEnd(sessionId: string, now = new Date()) {
+  await db.update(sessions).set({ roomEndedAt: now }).where(eq(sessions.id, sessionId));
 }
 
 /** Mona removed someone: their next token for this session is refused. */

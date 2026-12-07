@@ -20,23 +20,27 @@ const roomService = () => {
   return new RoomServiceClient(http, apiKey, apiSecret);
 };
 
-/** Places beyond the class's own: Mona, plus one spare for a reconnecting device. */
-const SPARE_PLACES = 2;
+/** Guests (share link, no login) in one room at a time: the link can travel, so it can't fill the room. */
+export const MAX_GUESTS = 3;
+
+/** Places beyond the class's own: Mona, one spare for a reconnecting device, and the guests. */
+const SPARE_PLACES = 2 + MAX_GUESTS;
 
 /**
  * A join token for one person (PLAN §1 join flow). Learners may publish camera and microphone;
  * Mona may also share her screen and moderate. Everyone may set their own attributes (raise hand).
+ * A guest (share link, no login) is a learner with a `guest` attribute, so the room can say so.
  */
 export async function joinToken(
   userId: string,
-  info: Pick<RoomInfo, "room" | "name" | "role" | "closesAt">,
+  info: Pick<RoomInfo, "room" | "name" | "role" | "closesAt"> & { guest?: boolean },
   now = new Date(),
 ) {
   const { apiKey, apiSecret } = config();
   const token = new AccessToken(apiKey, apiSecret, {
     identity: userId,
     name: info.name,
-    attributes: { role: info.role },
+    attributes: info.guest ? { role: info.role, guest: "1" } : { role: info.role },
     ttl: Math.max(60, Math.round((info.closesAt.getTime() - now.getTime()) / 1000)),
   });
   token.addGrant({
@@ -73,6 +77,27 @@ export async function ensureRoom(room: string, capacity: number) {
 export function receiveWebhook(body: string, authorization: string | undefined) {
   const { apiKey, apiSecret } = config();
   return new WebhookReceiver(apiKey, apiSecret).receive(body, authorization);
+}
+
+/** Closes a session's room: everyone in it is disconnected (the teacher ended the class). */
+export async function closeRoom(sessionId: string) {
+  try {
+    await roomService().deleteRoom(roomName(sessionId));
+  } catch (error) {
+    // Nobody was in it, so there is no room to close.
+    if ((error as { status?: number }).status !== 404) throw error;
+  }
+}
+
+/** How many guests are in a room now (0 when the room isn't open yet). */
+export async function guestCount(room: string) {
+  try {
+    const list = await roomService().listParticipants(room);
+    return list.filter((p) => p.attributes.guest === "1").length;
+  } catch (error) {
+    if ((error as { status?: number }).status === 404) return 0;
+    throw error;
+  }
 }
 
 export const liveKitUrl = () => config().url;

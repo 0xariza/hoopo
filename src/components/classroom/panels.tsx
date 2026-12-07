@@ -30,7 +30,7 @@ import {
   type ModerationResult,
 } from "@/server/live/actions";
 import { avatarColor } from "./hooks";
-import { isTeacher, nameOf } from "./tile";
+import { isGuest, isTeacher, nameOf } from "./tile";
 
 /** A side panel on desktop, a bottom sheet on phones. */
 function Panel({
@@ -97,6 +97,7 @@ export function ConfirmDialog({
   confirm,
   onCancel,
   onConfirm,
+  other,
 }: {
   title: string;
   body: string;
@@ -104,6 +105,8 @@ export function ConfirmDialog({
   confirm: string;
   onCancel: () => void;
   onConfirm: () => void;
+  /** A second way out, beside confirm (the teacher's "End class for everyone"). */
+  other?: { label: string; pending?: boolean; onClick: () => void };
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -137,10 +140,24 @@ export function ConfirmDialog({
         <button
           type="button"
           onClick={onConfirm}
-          className="min-h-12 rounded-[14px] bg-room-leave px-5 font-bold text-white hover:brightness-110"
+          className={
+            other
+              ? "min-h-12 rounded-[14px] border border-room-control px-5 font-bold hover:bg-room-raised"
+              : "min-h-12 rounded-[14px] bg-room-leave px-5 font-bold text-white hover:brightness-110"
+          }
         >
           {confirm}
         </button>
+        {other && (
+          <button
+            type="button"
+            disabled={other.pending}
+            onClick={other.onClick}
+            className="min-h-12 rounded-[14px] bg-room-leave px-5 font-bold text-white hover:brightness-110 disabled:opacity-70"
+          >
+            {other.label}
+          </button>
+        )}
       </div>
     </dialog>
   );
@@ -404,6 +421,9 @@ function Person({
         <b className="truncate font-bold text-room-ink">
           {nameOf(p)}{" "}
           {p.isLocal && <span className="font-normal text-room-muted">{t("youSuffix")}</span>}
+          {!p.isLocal && isGuest(p) && (
+            <span className="font-normal text-room-muted">{t("guestSuffix")}</span>
+          )}
         </b>
         <small
           className={`text-[13px] ${turn ? "text-room-teal" : hand ? "text-room-cinnamon-ink" : "text-room-muted"}`}

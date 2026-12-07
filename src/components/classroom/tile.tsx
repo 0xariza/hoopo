@@ -30,6 +30,8 @@ import { avatarColor, useBoxSize } from "./hooks";
 
 export const isTeacher = (p: { attributes?: Record<string, string> }) =>
   p.attributes?.role === "teacher";
+/** Came in with the class's share link, with no account. */
+export const isGuest = (p: { attributes?: Record<string, string> }) => p.attributes?.guest === "1";
 export const nameOf = (p: { name?: string; identity: string }) => p.name || p.identity;
 
 export type TileAction = { label: string; icon: LucideIcon; onClick: () => void };
@@ -74,7 +76,9 @@ export function Tile({
       ? t("you")
       : isTeacher(p)
         ? `${nameOf(p)} · ${t("teacher")}`
-        : nameOf(p);
+        : isGuest(p)
+          ? `${nameOf(p)} · ${t("guest")}`
+          : nameOf(p);
   const small = size !== "large";
   const [box, boxSize] = useBoxSize<HTMLElement>();
   const [video, setVideo] = useState<{ width: number; height: number } | null>(null);

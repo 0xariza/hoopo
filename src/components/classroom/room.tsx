@@ -52,7 +52,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { endClassAction } from "@/server/live/actions";
 import type { Locale } from "@/i18n/routing";
 import { formatNumber } from "@/lib/format";
 import { canAutoFloat } from "@/lib/float-window";
@@ -111,6 +112,8 @@ export function Room({
   // Mona's visitor panel starts open beside the call; on a phone it would cover the call.
   const [panel, setPanel] = useState<PanelName>(info.visitor && !narrow ? "visitor" : null);
   const [leaving, setLeaving] = useState(false);
+  const [ending, startEnding] = useTransition();
+  const [endFailed, setEndFailed] = useState(false);
   const [more, setMore] = useState(false);
   const [audioOnly, setAudioOnly] = useState(startAudioOnly);
   const [pinned, setPinned] = useState<string | null>(null);
@@ -125,6 +128,8 @@ export function Room({
   // Chat messages from others after this moment count as unread while the chat is closed.
   const [seenAt, setSeenAt] = useState(() => Date.now());
   const teacher = info.role === "teacher";
+  // A class session's teacher may end it for everyone (not a level check: that has no board).
+  const canEnd = teacher && info.moderation && !!info.board;
   const board = useClassBoard(info);
   useWakeLock();
   const [grid, gridSize] = useBoxSize<HTMLUListElement>();
@@ -234,8 +239,9 @@ export function Room({
     localParticipant.setCameraEnabled(true);
   };
 
-  const notice: NoticeProps | null =
-    state === ConnectionState.Connecting
+  const notice: NoticeProps | null = endFailed
+    ? { text: t("errors.failed"), tone: "info", onDismiss: () => setEndFailed(false) }
+    : state === ConnectionState.Connecting
       ? { text: t("notice.connecting"), tone: "info" }
       : state === ConnectionState.Reconnecting || state === ConnectionState.SignalReconnecting
         ? { text: t("notice.reconnecting"), tone: "info" }
@@ -665,8 +671,8 @@ export function Room({
 
       {leaving && (
         <ConfirmDialog
-          title={t("leave.title")}
-          body={t("leave.body")}
+          title={canEnd ? t("leave.teacherTitle") : t("leave.title")}
+          body={canEnd ? t("leave.teacherBody") : t("leave.body")}
           cancel={t("leave.stay")}
           confirm={t("leave.leave")}
           onCancel={() => setLeaving(false)}
@@ -674,6 +680,21 @@ export function Room({
             setLeaving(false);
             onLeave();
           }}
+          other={
+            canEnd
+              ? {
+                  label: ending ? t("leave.ending") : t("leave.end"),
+                  pending: ending,
+                  onClick: () =>
+                    startEnding(async () => {
+                      // The server closes the room: everyone, Mona too, is disconnected.
+                      const result = await endClassAction(info.sessionId);
+                      if (!result.ok) setEndFailed(true);
+                      setLeaving(false);
+                    }),
+                }
+              : undefined
+          }
         />
       )}
     </div>

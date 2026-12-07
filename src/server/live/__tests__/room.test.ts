@@ -8,6 +8,7 @@ import type { SessionUser } from "../../auth/sessions";
 import {
   firstName,
   recordRemoval,
+  recordRoomEnd,
   roomFor,
   roomWindow,
   shareLinkSession,
@@ -98,6 +99,13 @@ describe("roomFor", () => {
       ok: true,
       room: { role: "teacher", name: "Mona", capacity: 3 },
     });
+  });
+
+  it("keeps learners out once Mona ends the class, but lets her back in", async () => {
+    const { mona, sara, first } = await setup();
+    await recordRoomEnd(first.id, at("09:00"));
+    expect(await roomFor(sara, first.id, at("09:05"))).toEqual({ ok: false, error: "ended" });
+    expect(await roomFor(mona, first.id, at("09:05"))).toMatchObject({ ok: true });
   });
 
   it("keeps out learners without a place, and those whose place ended", async () => {

@@ -5,10 +5,12 @@ import { formatTime } from "@/lib/format";
 import { classTitle } from "@/lib/names";
 import type { SessionUser } from "@/server/auth/sessions";
 import {
+  joinGuestAction,
   joinLevelCheckAction,
   joinRoomAction,
   teacherJoinLevelCheckAction,
 } from "@/server/live/actions";
+import { guestRoom } from "@/server/live/guest";
 import { teacherLevelCheck, visitorLevelCheck } from "@/server/live/level-check";
 import { sessionScene } from "@/server/boards/board";
 import { roomFor } from "@/server/live/room";
@@ -114,6 +116,52 @@ export async function LevelCheckPage(
         backLabel,
         moderation: false,
         visitor: visitor ? undefined : access.visitor,
+      }}
+    />
+  );
+}
+
+/**
+ * A guest's room, from a class's share link: no login, the link's code is the key, and the guest
+ * types their name on the pre-join. Leaving goes to the site.
+ */
+export async function GuestPage({ code }: { code: string }) {
+  const [t, locale, access] = await Promise.all([
+    getTranslations("Classroom"),
+    getLocale() as Promise<Locale>,
+    guestRoom(code),
+  ]);
+  if (!access.ok) {
+    if (access.error === "notFound") notFound();
+    return (
+      <ClosedRoom
+        message={t(`errors.${access.error}`, {
+          time: access.opensAt ? formatTime(access.opensAt, locale) : "",
+        })}
+        backHref="/"
+        backLabel={t("levelCheck.backSite")}
+      />
+    );
+  }
+  const { room } = access;
+  return (
+    <Classroom
+      join={joinGuestAction.bind(null, code)}
+      info={{
+        sessionId: room.sessionId,
+        role: room.role,
+        title: t("withLevel", { name: classTitle(room, locale), level: room.level }),
+        when: t("when", {
+          from: formatTime(room.startsAt, locale),
+          to: formatTime(room.endsAt, locale),
+        }),
+        startsAt: room.startsAt,
+        endsAt: room.endsAt,
+        backHref: "/",
+        backLabel: t("levelCheck.backSite"),
+        moderation: true,
+        guest: true,
+        board: { teacherIdentity: room.teacherUserId, scene: null },
       }}
     />
   );

@@ -17,6 +17,8 @@ export type ClassroomInfo = {
   backLabel: string;
   /** Mona's mute/remove/turn controls. Off in a 1:1 level check. */
   moderation: boolean;
+  /** A guest from a class's share link: no account, types their name before joining. */
+  guest?: boolean;
   /** Mona's side of a level check: who she is talking to, in place of the people list. */
   visitor?: Visitor;
   /** A class session's board (none in a level check): who holds it, and for the teacher, its last save. */
@@ -32,4 +34,6 @@ export type JoinChoices = {
   audioOutputId?: string;
   /** Weak network: receive audio only, send no video. */
   audioOnly: boolean;
+  /** A guest's name, typed on the pre-join. */
+  name?: string;
 };

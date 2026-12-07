@@ -31,7 +31,8 @@ type Stage =
   | { kind: "prejoin" }
   | { kind: "room"; url: string; token: string; choices: JoinChoices }
   | { kind: "left" }
-  | { kind: "removed" };
+  | { kind: "removed" }
+  | { kind: "ended" };
 
 /** Pre-join → room → left. Learners send 360p; Mona 540p, for her screen and face. */
 export function Classroom({
@@ -39,8 +40,8 @@ export function Classroom({
   join: joinAction,
 }: {
   info: ClassroomInfo;
-  /** A Server Action bound to this room: a session, or a level check. */
-  join: () => Promise<JoinResult>;
+  /** A Server Action bound to this room: a session, or a level check; a guest passes their name. */
+  join: (name?: string) => Promise<JoinResult>;
 }) {
   const t = useTranslations("Classroom");
   const [stage, setStage] = useState<Stage>({ kind: "prejoin" });
@@ -52,7 +53,7 @@ export function Classroom({
     start(async () => {
       setError(null);
       connected.current = false;
-      const result = await joinAction();
+      const result = await joinAction(choices.name);
       if (!result.ok) {
         setError(result.error);
         setStage(result.error === "removed" ? { kind: "removed" } : { kind: "prejoin" });
@@ -96,6 +97,8 @@ export function Classroom({
         onConnected={() => (connected.current = true)}
         onDisconnected={(reason) => {
           if (reason === DisconnectReason.PARTICIPANT_REMOVED) return setStage({ kind: "removed" });
+          // The teacher ended the class: the room is gone for everyone.
+          if (reason === DisconnectReason.ROOM_DELETED) return setStage({ kind: "ended" });
           // Never got in (the network blocked the media, the server is down): back to pre-join.
           if (!connected.current) setError("unavailable");
           setStage(connected.current ? { kind: "left" } : { kind: "prejoin" });
@@ -115,8 +118,12 @@ export function Classroom({
     );
   }
 
-  if (stage.kind === "left" || stage.kind === "removed") {
+  if (stage.kind === "left" || stage.kind === "removed" || stage.kind === "ended") {
     const left = stage.kind === "left";
+    const text = (key: "title" | "body") =>
+      stage.kind === "ended"
+        ? t(info.role === "teacher" ? `ended.teacher.${key}` : `ended.${key}`)
+        : t(`${stage.kind}.${key}`);
     return (
       <main
         id="main"
@@ -124,9 +131,9 @@ export function Classroom({
       >
         <div className="flex max-w-md flex-col items-center gap-4">
           <h1 className="font-sans text-2xl font-bold tracking-normal normal-case text-room-ink">
-            {left ? t("left.title") : t("removed.title")}
+            {text("title")}
           </h1>
-          <p className="text-room-muted">{left ? t("left.body") : t("removed.body")}</p>
+          <p className="text-room-muted">{text("body")}</p>
           <div className="flex flex-wrap justify-center gap-2">
             {left && (
               <button

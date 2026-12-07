@@ -112,6 +112,8 @@ export const sessions = pgTable(
     /** A make-up session can replace one that was cancelled. */
     replacesSessionId: uuid().references((): AnyPgColumn => sessions.id, { onDelete: "set null" }),
     heldAt: timestamp({ withTimezone: true }),
+    /** Set when the teacher ends the class from the room: only the teacher may come back in. */
+    roomEndedAt: timestamp({ withTimezone: true }),
     /** The session log, written by the teacher. Learners see `topics` only. */
     topics: text(),
     summary: text(),

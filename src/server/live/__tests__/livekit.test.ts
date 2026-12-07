@@ -46,6 +46,15 @@ describe("joinToken", () => {
     expect(claims.exp! - claims.nbf!).toBeGreaterThanOrEqual(90 * 60);
   });
 
+  it("marks a guest, who publishes like a learner", async () => {
+    const claims = await verify(
+      await joinToken("guest_x", { ...info("student"), guest: true }, now),
+    );
+    expect(claims.attributes).toEqual({ role: "student", guest: "1" });
+    expect(claims.video?.roomAdmin).toBe(false);
+    expect(claims.video?.canPublishSources).toEqual(["camera", "microphone"]);
+  });
+
   it("gives Mona screen sharing and moderation", async () => {
     const claims = await verify(await joinToken("user-2", info("teacher"), now));
     expect(claims.attributes).toEqual({ role: "teacher" });

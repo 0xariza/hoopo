@@ -3,8 +3,11 @@
 import { z } from "zod";
 import { requireTeacher, requireUser } from "../auth/current";
 import {
+  closeRoom,
   ensureRoom,
+  guestCount,
   joinToken,
+  MAX_GUESTS,
   liveKitUrl,
   muteTrack,
   removeFromRoom,
@@ -12,20 +15,23 @@ import {
   setAttributes,
 } from "./livekit";
 import { teacherLevelCheck, visitorLevelCheck } from "./level-check";
-import { recordRemoval, roomFor, type RoomError, type RoomInfo } from "./room";
+import { guestRoom, isGuestIdentity, newGuestIdentity } from "./guest";
+import { recordRemoval, recordRoomEnd, roomFor, type RoomError, type RoomInfo } from "./room";
 
 /** Error keys map to messages under `Classroom.errors`. */
-export type LiveError = RoomError | "unavailable" | "failed";
+export type LiveError = RoomError | "unavailable" | "failed" | "full" | "name";
 export type JoinResult =
   { ok: true; url: string; token: string; identity: string } | { ok: false; error: LiveError };
 export type ModerationResult = { ok: true } | { ok: false; error: LiveError };
 
 const sessionId = z.uuid();
-const identity = z.uuid();
+/** Someone in the room: a user (their id) or a guest. */
+const identity = z.union([z.uuid(), z.string().refine(isGuestIdentity)]);
+const guestName = z.string().trim().min(1).max(40);
 
 async function connect(
   identity: string,
-  room: Pick<RoomInfo, "room" | "name" | "role" | "closesAt">,
+  room: Pick<RoomInfo, "room" | "name" | "role" | "closesAt"> & { guest?: boolean },
   capacity: number,
 ): Promise<JoinResult> {
   try {
@@ -45,6 +51,25 @@ export async function joinRoomAction(id: string): Promise<JoinResult> {
   const access = await roomFor(user, parsed.data);
   if (!access.ok) return { ok: false, error: access.error };
   return connect(user.id, access.room, access.room.capacity);
+}
+
+/**
+ * A guest's way into a session, with no login: the code from the class's share link and the name
+ * they typed. At most `MAX_GUESTS` at a time; each join is a new guest identity.
+ */
+export async function joinGuestAction(code: string, name?: string): Promise<JoinResult> {
+  const parsed = guestName.safeParse(name);
+  if (!parsed.success) return { ok: false, error: "name" };
+  const access = await guestRoom(String(code));
+  if (!access.ok) return { ok: false, error: access.error };
+  try {
+    if ((await guestCount(access.room.room)) >= MAX_GUESTS) return { ok: false, error: "full" };
+  } catch (error) {
+    console.error("LiveKit guest count failed", error);
+    return { ok: false, error: "unavailable" };
+  }
+  const room = { ...access.room, name: parsed.data, guest: true };
+  return connect(newGuestIdentity(), room, access.room.capacity);
 }
 
 /** The visitor's way into their level check, with no login: the code from their link. */
@@ -105,13 +130,27 @@ export async function muteAllAction(id: string) {
   });
 }
 
-/** Removes a learner from the room for the rest of this session. */
+/**
+ * Removes a learner from the room for the rest of this session. A guest is only put out: the
+ * share link still works for them until the class ends.
+ */
 export async function removeAction(id: string, who: string) {
   const target = identity.safeParse(who);
   if (!target.success) return { ok: false, error: "failed" } as const;
   return moderate(id, async (session) => {
-    await recordRemoval(session, target.data);
+    if (!isGuestIdentity(target.data)) await recordRemoval(session, target.data);
     await removeFromRoom(session, target.data);
+  });
+}
+
+/**
+ * Ends the class for everyone: closes the room, so learners and guests are disconnected and can't
+ * come back to this session; the share link stops working. The teacher can still come back in.
+ */
+export async function endClassAction(id: string) {
+  return moderate(id, async (session) => {
+    await recordRoomEnd(session);
+    await closeRoom(session);
   });
 }
 
