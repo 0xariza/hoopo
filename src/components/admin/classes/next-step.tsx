@@ -82,6 +82,12 @@ export function NextStepCard({
       </Link>
     );
 
+  const nextCourse = (className: string) => (
+    <Link href={`/admin/classes/new?from=${classId}`} className={className}>
+      {t("detail.next")}
+    </Link>
+  );
+
   let eyebrow: ReactNode = null;
   let actions: ReactNode = null;
   if (step.kind === "room" && phase === "upcoming") {
@@ -124,6 +130,8 @@ export function NextStepCard({
           <NotePencil aria-hidden size={20} />
           {t("detail.afterClass")}
         </Link>
+        {/* Homework for the last session is optional: a finished class can still go on. */}
+        {finished && nextCourse(second)}
       </>
     );
   } else if (step.kind === "next") {
@@ -131,11 +139,7 @@ export function NextStepCard({
     actions = boardLink(main, t("next.prepareBoard"));
   } else if (finished) {
     eyebrow = t("next.finished");
-    actions = (
-      <Link href={`/admin/classes/new?from=${classId}`} className={main}>
-        {t("detail.next")}
-      </Link>
-    );
+    actions = nextCourse(main);
   }
 
   return (
