@@ -4,11 +4,11 @@ import { db } from "@/db";
 import { attendance, levelCheckSlots, sessions, students, teacherLearners } from "@/db/schema";
 import { fromTehranTime } from "@/lib/format";
 import { createTeacher, createUser, resetDb } from "@/test/factories";
-import { createClass, enroll, newClassSchema } from "../classes";
+import { createClass, enroll, listClasses, newClassSchema } from "../classes";
+import { classOverview } from "../stats";
 import {
   addMakeup,
   awaitingConfirmation,
-  sessionsToday,
   cancelSession,
   getClassDetail,
   makeupSchema,
@@ -91,6 +91,27 @@ describe("sessionPhase", () => {
     expect(sessionPhase(s, at("2026-10-24", "08:00"))).toBe("live");
     expect(sessionPhase(s, at("2026-10-24", "09:30"))).toBe("ended");
     expect(sessionPhase({ ...s, status: "held" }, now)).toBe("held");
+  });
+});
+
+describe("classOverview", () => {
+  it("counts held sessions, attendance, what is left to mark and what comes next", async () => {
+    const { classId, first, second, a, b } = await setup();
+    await markHeld(tid, first.id, { [a]: "present", [b]: "absent" }, at("2026-10-24", "10:00"));
+    // Monday 10:00: the second session has ended but has no attendance yet.
+    const monday = at("2026-10-26", "10:00");
+    const view = await classOverview(tid, await listClasses(tid), monday);
+    expect(view.byClass[classId]).toMatchObject({
+      sessions: { held: 1, total: 4 },
+      toMark: 1,
+      attendance: 0.5,
+      toReview: 0,
+    });
+    expect(view.byClass[classId].next).toEqual(at("2026-10-31", "08:00"));
+    expect(view.todo).toEqual({ toMark: 1, toReview: 0 });
+    expect(view.attendance).toEqual({ rate: 0.5, absences: 1 });
+    expect(view.week).toMatchObject({ sessions: 2, today: 0, firstToday: null });
+    expect(second.status).toBe("scheduled");
   });
 });
 
@@ -218,7 +239,12 @@ describe("dashboard queries", () => {
     const { teacherId, first, second, a, b } = await setup();
     // Sat 2026-10-24 at 09:00: session 1 (08:00–09:30) is on.
     const during = at("2026-10-24", "09:00");
-    const today = await sessionsToday(teacherId, during);
+    const today = await sessionsBetween(
+      teacherId,
+      at("2026-10-24", "00:00"),
+      at("2026-10-25", "00:00"),
+      during,
+    );
     expect(today.map((s) => [s.id, s.phase, s.people])).toEqual([[first.id, "live", 2]]);
     expect(await awaitingConfirmation(teacherId, during)).toEqual([]);
 

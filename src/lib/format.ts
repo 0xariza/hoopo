@@ -72,6 +72,14 @@ export function formatNumber(value: number | bigint, locale: Locale): string {
   return new Intl.NumberFormat(intlLocale[locale]).format(value);
 }
 
+/** "۱۸٫۴ میلیون" / "18.4m": a short number for a tile; the full one goes in a tooltip or detail. */
+export function formatCompact(value: number, locale: Locale): string {
+  return new Intl.NumberFormat(intlLocale[locale], {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
 /** Amounts are stored as integer Toman. */
 export function formatToman(amount: number | bigint, locale: Locale): string {
   const n = formatNumber(amount, locale);

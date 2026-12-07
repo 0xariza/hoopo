@@ -15,7 +15,7 @@ import {
   students,
   teacherLearners,
 } from "@/db/schema";
-import { fromTehranTime, tehranDateKey } from "@/lib/format";
+import { fromTehranTime } from "@/lib/format";
 import { formatClock, parseClock, type Weekday } from "@/lib/schedule";
 import { sessionPhase, type SessionPhase } from "@/lib/session-phase";
 import type { CefrLevel, ClassState } from "./classes";
@@ -545,12 +545,6 @@ export async function sessionsBetween(
       .orderBy(asc(sessions.startsAt)),
     now,
   );
-}
-
-/** The teacher's sessions on the Tehran day of `now`, cancelled ones included, in order. */
-export async function sessionsToday(teacherId: string, now = new Date()): Promise<DaySession[]> {
-  const from = fromTehranTime(tehranDateKey(now), "00:00");
-  return sessionsBetween(teacherId, from, new Date(from.getTime() + 24 * 60 * 60 * 1000), now);
 }
 
 /** Sessions that are over but not marked held yet (any day), oldest first. */

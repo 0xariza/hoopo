@@ -1,16 +1,31 @@
-import { Chair, ClipboardText, Phone, Plus, UserPlus } from "@phosphor-icons/react/dist/ssr";
+import { CalendarPlus, Plus } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
-import { AwaitingConfirmation, NextClassCard, TodayTimeline } from "@/components/admin/dashboard";
-import { StatCard } from "@/components/area/stat-card";
+import {
+  BookedLevelChecks,
+  KpiTiles,
+  NextClassCard,
+  TodayTimeline,
+  TodoList,
+} from "@/components/admin/dashboard";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
-import { formatDate, formatNumber, formatTime, tehranDateKey } from "@/lib/format";
+import { incomeTrend, weekLoad } from "@/lib/dashboard";
+import {
+  formatDate,
+  fromTehranTime,
+  recentJalaliMonths,
+  tehranClock,
+  tehranDateKey,
+} from "@/lib/format";
+import { addDays, weekStartOf } from "@/lib/schedule";
 import { requireTeacher } from "@/server/auth/current";
+import { incomeByMonth, listPayments, pendingReceiptCount } from "@/server/billing/reports";
 import { listClasses } from "@/server/classes/classes";
-import { awaitingConfirmation, nextClassSession, sessionsToday } from "@/server/classes/sessions";
-import { listFollowUps } from "@/server/students/learners";
+import { classPrep } from "@/server/classes/prep";
+import { awaitingConfirmation, nextClassSession, sessionsBetween } from "@/server/classes/sessions";
+import { classOverview } from "@/server/classes/stats";
 import { listUpcomingSlots } from "@/server/funnel/level-check";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -28,129 +43,120 @@ export default function AdminHome() {
   );
 }
 
+/** "morning" / "afternoon" / "evening" for the greeting, by the hour in Tehran. */
+function partOfDay(now: Date) {
+  const hour = Number(tehranClock(now).slice(0, 2));
+  return hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 18 ? "afternoon" : "evening";
+}
+
 /** Reads the session and today's data, so it streams in per request. */
 async function Dashboard() {
   const admin = await requireTeacher();
-  const [t, levels, locale] = await Promise.all([
+  const [t, locale] = await Promise.all([
     getTranslations("Admin.home"),
-    getTranslations("Landing.booking.levels"),
     getLocale() as Promise<Locale>,
   ]);
   const now = new Date();
   const teacherId = admin.teacherId;
-  const [slots, classesToday, pending, next, leads, cards] = await Promise.all([
+  const weekStart = weekStartOf(tehranDateKey(now));
+  const [slots, weekSessions, pending, next, cards, receipts, payments] = await Promise.all([
     listUpcomingSlots(teacherId, now),
-    sessionsToday(teacherId, now),
+    sessionsBetween(
+      teacherId,
+      fromTehranTime(weekStart, "00:00"),
+      fromTehranTime(addDays(weekStart, 7), "00:00"),
+      now,
+    ),
     awaitingConfirmation(teacherId, now),
     nextClassSession(teacherId, now),
-    listFollowUps(teacherId),
     listClasses(teacherId),
+    pendingReceiptCount(teacherId),
+    listPayments(teacherId),
   ]);
-  const emptySeats = cards
-    .filter((c) => c.type === "group" && (c.state === "open" || c.state === "full"))
-    .reduce((sum, c) => sum + c.capacity - c.taken, 0);
+  const [stats, prep] = await Promise.all([
+    classOverview(teacherId, cards, now),
+    next ? classPrep(teacherId, next, now) : null,
+  ]);
+
+  const today = tehranDateKey(now);
+  const classesToday = weekSessions.filter((s) => tehranDateKey(s.startsAt) === today);
   const booked = slots.flatMap(({ lead, ...slot }) => (lead ? [{ ...slot, lead }] : []));
-  const today = booked.filter((s) => tehranDateKey(s.startsAt) === tehranDateKey(now));
-  const n = (value: number) => formatNumber(value, locale);
+  const levelChecksToday = booked.filter((s) => tehranDateKey(s.startsAt) === today);
   const running = classesToday.filter((s) => s.phase !== "cancelled");
-  const firstStart = [...running.map((s) => s.startsAt), ...today.map((s) => s.startsAt)].sort(
-    (a, b) => a.getTime() - b.getTime(),
-  )[0];
+  const todo = pending.length + stats.todo.toReview + receipts + stats.owed.overdue;
   const parts = [
     running.length ? t("listClasses", { count: running.length }) : null,
-    today.length ? t("listFree", { count: today.length }) : null,
+    levelChecksToday.length ? t("listFree", { count: levelChecksToday.length }) : null,
   ].filter(Boolean);
+  const insight = next && next.kind === "class" ? stats.byClass[next.classId] : undefined;
 
   return (
-    <div className="space-y-6">
-      <header>
-        <p className="text-sm font-bold text-brand">{formatDate(now, locale, { year: false })}</p>
-        <h1 className="font-sans text-xl font-extrabold normal-case tracking-normal sm:text-2xl">
-          {firstStart
-            ? t("summaryToday", {
-                list: parts.join(t("and")),
-                time: formatTime(firstStart, locale),
-              })
-            : t("summaryNothing")}
-        </h1>
-      </header>
-
-      <section className="grid gap-4 sm:grid-cols-3">
-        <StatCard icon={UserPlus} tone="blue" label={t("statLeads")} value={n(leads.length)} />
-        <StatCard
-          icon={ClipboardText}
-          tone="sand"
-          label={t("statPending")}
-          value={n(pending.length)}
-        />
-        <StatCard icon={Chair} tone="green" label={t("statSeats")} value={n(emptySeats)} />
-      </section>
-
-      <NextClassCard next={next} now={now} />
-
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(20rem,1fr))] items-start gap-5">
-        <TodayTimeline sessions={classesToday} freeSessions={today} />
-        <section
-          aria-labelledby="booked-title"
-          className="space-y-4 rounded-card border border-hairline bg-white p-6"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2
-              id="booked-title"
-              className="font-sans text-lg font-black normal-case tracking-normal"
-            >
-              {t("bookedTitle")}
-            </h2>
-            <Link href="/admin/schedule" className="text-sm font-bold text-brand">
-              {t("manage")}
-            </Link>
-          </div>
-          {booked.length === 0 ? (
-            <p>{t("bookedEmpty")}</p>
-          ) : (
-            <ul className="space-y-3">
-              {booked.slice(0, 6).map(({ id, startsAt, lead }) => {
-                const isToday = tehranDateKey(startsAt) === tehranDateKey(now);
-                return (
-                  <li key={id} className="flex items-center gap-3">
-                    <span
-                      aria-hidden="true"
-                      className="grid size-10.5 shrink-0 place-items-center rounded-full bg-mist font-black text-brand"
-                    >
-                      {lead.name.slice(0, 1)}
-                    </span>
-                    <span className="min-w-0 flex-1 leading-normal">
-                      <b className="block truncate text-ocean">{lead.name}</b>
-                      <span className="text-sm">
-                        {formatDate(startsAt, locale, { year: false })} ·{" "}
-                        {formatTime(startsAt, locale)} · {levels(lead.levelGuess)}
-                      </span>
-                    </span>
-                    <a
-                      href={`tel:${lead.phone}`}
-                      aria-label={t("call", { name: lead.name })}
-                      className={`grid size-11 shrink-0 place-items-center rounded-full ${
-                        isToday
-                          ? "bg-ocean text-white hover:bg-deep"
-                          : "bg-mist text-brand hover:bg-whale/40"
-                      }`}
-                    >
-                      <Phone aria-hidden size={18} />
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+    <div className="space-y-5 sm:space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-sm font-bold text-brand">{formatDate(now, locale, { year: false })}</p>
+          <h1 className="font-sans text-xl font-black normal-case tracking-normal sm:text-2xl">
+            {t(`greeting.${partOfDay(now)}`, { name: admin.displayName })}
+          </h1>
+          <p className="mt-0.5">
+            {parts.length ? t("summaryToday", { list: parts.join(t("and")) }) : t("summaryNothing")}
+            {todo > 0 && ` ${t("summaryTodo", { count: todo })}`}
+          </p>
+        </div>
+        <div className="hidden gap-2 sm:flex">
           <Link
             href="/admin/schedule"
-            className="inline-flex min-h-11 items-center gap-2 rounded-pill bg-mist px-4.5 font-extrabold text-brand hover:bg-whale/40"
+            className="inline-flex min-h-11 items-center gap-2 rounded-pill border border-hairline bg-white px-4.5 font-extrabold text-ocean hover:border-brand"
           >
-            <Plus aria-hidden size={16} weight="bold" />
+            <CalendarPlus aria-hidden size={18} />
             {t("addFreeTime")}
           </Link>
-        </section>
-        <AwaitingConfirmation sessions={pending} />
+          <Link
+            href="/admin/classes/new"
+            className="inline-flex min-h-11 items-center gap-2 rounded-pill bg-ocean px-4.5 font-extrabold text-white hover:bg-deep"
+          >
+            <Plus aria-hidden size={16} weight="bold" />
+            {t("newClass")}
+          </Link>
+        </div>
+      </header>
+
+      <div className="grid gap-4 sm:gap-5 lg:grid-cols-12">
+        <NextClassCard
+          next={next}
+          prep={prep}
+          number={
+            insight
+              ? {
+                  at: Math.min(insight.sessions.held + 1, insight.sessions.total),
+                  of: insight.sessions.total,
+                }
+              : null
+          }
+          now={now}
+        />
+        <TodoList
+          toMark={pending}
+          toReview={stats.todo.toReview}
+          receipts={receipts}
+          overdue={stats.owed.overdue}
+        />
+        <div className="max-lg:order-1 lg:col-span-12">
+          <KpiTiles
+            week={weekLoad(
+              weekSessions.filter((s) => s.phase !== "cancelled"),
+              weekStart,
+            )}
+            attendance={stats.attendance}
+            income={incomeTrend(incomeByMonth(payments), recentJalaliMonths(now, 6))}
+            owed={stats.owed}
+            now={now}
+          />
+        </div>
+        <TodayTimeline sessions={classesToday} freeSessions={levelChecksToday} now={now} />
+        <div className="max-lg:order-2 lg:col-span-4">
+          <BookedLevelChecks booked={booked} freeSeats={stats.freeSeats} now={now} />
+        </div>
       </div>
     </div>
   );

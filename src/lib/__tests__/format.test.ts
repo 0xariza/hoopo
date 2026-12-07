@@ -7,6 +7,7 @@ import {
   formatDayParts,
   formatTime,
   formatToman,
+  formatCompact,
   fromTehranTime,
   tehranDateKey,
   toLatinDigits,
@@ -70,6 +71,14 @@ describe("formatToman", () => {
   it("groups digits per locale", () => {
     expect(formatToman(5_000_000, "fa")).toBe("۵٬۰۰۰٬۰۰۰ تومان");
     expect(formatToman(5_000_000, "en")).toBe("5,000,000 Toman");
+  });
+});
+
+describe("formatCompact", () => {
+  it("shortens big amounts in both locales", () => {
+    expect(formatCompact(18_400_000, "fa")).toBe("۱۸٫۴\u00a0میلیون");
+    expect(formatCompact(18_400_000, "en")).toBe("18.4m");
+    expect(formatCompact(750_000, "fa")).toBe("۷۵۰\u00a0هزار");
   });
 });
 
