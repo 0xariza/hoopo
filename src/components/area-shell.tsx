@@ -90,7 +90,11 @@ export function AreaShell({ home, items, user, account, children }: Props) {
               )}
             </div>
           </div>
-          <main id="main" className="w-full flex-1 px-4 pt-6 pb-32 sm:px-8 lg:px-0 lg:pt-0 lg:pb-8">
+          {/* overflow-x-clip: an icon button's hover label near the edge must not scroll the page sideways. */}
+          <main
+            id="main"
+            className="w-full flex-1 overflow-x-clip px-4 pt-6 pb-32 sm:px-8 lg:px-0 lg:pt-0 lg:pb-8"
+          >
             {children}
           </main>
         </div>
