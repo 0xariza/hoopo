@@ -4,6 +4,7 @@ import {
   BookOpen,
   DotsThree,
   MapTrifold,
+  Notebook,
   CalendarDots,
   ChalkboardTeacher,
   ClipboardText,
@@ -27,6 +28,7 @@ const ICONS = {
   teachers: GraduationCap,
   homework: ClipboardText,
   sources: BookOpen,
+  plans: Notebook,
   path: MapTrifold,
   finance: Wallet,
 } satisfies Record<string, Icon>;
@@ -37,6 +39,7 @@ export type AreaNavItem = {
     | "/admin/schedule"
     | "/admin/students"
     | "/admin/classes"
+    | "/admin/plans"
     | "/admin/homework"
     | "/admin/my-page"
     | "/admin/sources"

@@ -11,6 +11,15 @@ importers:
       '@date-fns/tz':
         specifier: 1.5.0
         version: 1.5.0
+      '@fontsource/caveat':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/noto-naskh-arabic':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/noto-serif':
+        specifier: 5.3.1
+        version: 5.3.1
       '@livekit/components-react':
         specifier: 2.9.24
         version: 2.9.24(livekit-client@2.22.4(@types/dom-mediacapture-record@1.0.22))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tslib@2.8.1)
@@ -741,8 +750,17 @@ packages:
   '@fontsource/barlow-condensed@5.3.0':
     resolution: {integrity: sha512-RA7MmIx0v3eQ6Gcf74qLVLOwLB0GpPOzx+eU9iG/AmCnSJGcIWYeU8y6CEMGZ210MGwGg5CZhzLkkvyZdTTk1g==}
 
+  '@fontsource/caveat@5.3.1':
+    resolution: {integrity: sha512-iLWolDy4/kxYfQBOOfiTDNqTCKuGon5sU29GDXPyYJbR3FZABOpjQf+FTnEFhv7yCIY6klQZ1ex6oBi3umnSsQ==}
+
   '@fontsource/lalezar@5.2.5':
     resolution: {integrity: sha512-/YYDNgS9y03GLIncJAqr39cF3uf8ZkzBqsJSbspT47qltT+CuTUmayPoD0ND089udQSpQq61qs+dAvDzkvRcjg==}
+
+  '@fontsource/noto-naskh-arabic@5.3.1':
+    resolution: {integrity: sha512-1EDpVBD2S+vjh4UdIJl4rzV6365vvSxhmawTvRAiDWTyQMQtbA4FlDJDe8v+j1Ai24rbjyhmh0baESnrSYBrJA==}
+
+  '@fontsource/noto-serif@5.3.1':
+    resolution: {integrity: sha512-jcyHu5i85asa4Vy7wo80f54W1qHqc5fDon2xbxBkM3yRkVn4KEsuTAOXPmRbvTH3D7ZSASl0Hz5d7/I24yVjLA==}
 
   '@formatjs/fast-memoize@3.1.7':
     resolution: {integrity: sha512-zXfhLpvA6T7+efdt9JLbBwZ00tT7NsBMDVnDu8rpHeNNv8KfRZAMo2gkG0k9lK/Nzc//3kJ9pImsfuJxk3KhUA==}
@@ -4003,7 +4021,13 @@ snapshots:
 
   '@fontsource/barlow-condensed@5.3.0': {}
 
+  '@fontsource/caveat@5.3.1': {}
+
   '@fontsource/lalezar@5.2.5': {}
+
+  '@fontsource/noto-naskh-arabic@5.3.1': {}
+
+  '@fontsource/noto-serif@5.3.1': {}
 
   '@formatjs/fast-memoize@3.1.7': {}
 

@@ -1,60 +1,76 @@
 "use client";
 
-import { ArrowLeft, LayoutTemplate, Square } from "lucide-react";
+import { Notebook } from "@phosphor-icons/react";
+import { ArrowLeft } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { SaveToPlan, usePlanPicker, type SourcePlan } from "@/components/plans/session-plans";
 import { Link } from "@/i18n/navigation";
-import { emptyScene, lessonFrames, type Scene } from "@/lib/board/scene";
-import { Board } from "./board";
+import { emptyBoard, type BoardDoc } from "@/lib/board/scene";
+import { savePlanAction, uploadPlanImageAction } from "@/server/plans/actions";
+import { PagedBoard } from "./pages";
 import { boardUploader, useBoardSave } from "./use-board";
 
-/** The teacher prepares a session's board before class (design: “Prepare the board”). */
+/** Whose board this is: a session's (with the plan it came from), or a lesson plan's. */
+export type PrepareTarget =
+  { kind: "session"; id: string; plan: SourcePlan | null } | { kind: "plan"; id: string };
+
+/**
+ * The teacher prepares a board away from class (design: “Prepare the board”, “Lesson plans”): a
+ * session's before class, where a lesson plan can be chosen and the board saved back to a plan,
+ * or a lesson plan itself.
+ */
 export function PrepareBoard({
-  sessionId,
+  target,
   initial,
+  askPlan = false,
   title,
   when,
   backHref,
+  backLabel,
 }: {
-  sessionId: string;
-  initial: Scene | null;
+  target: PrepareTarget;
+  initial: BoardDoc | null;
+  /** A session with no board yet, and plans to choose from: the picker opens first. */
+  askPlan?: boolean;
   title: string;
   when: string;
-  backHref: string;
+  backHref: `/admin/${string}`;
+  backLabel: string;
 }) {
   const t = useTranslations("Board");
-  const [scene, setScene] = useState(initial);
-  const { status, save, retry } = useBoardSave(sessionId);
-  const change = (next: Scene) => {
-    setScene(next);
+  const tp = useTranslations("Plans");
+  const session = target.kind === "session";
+  // No board yet: a blank one, saved with the first change.
+  const [doc, setDoc] = useState(() => initial ?? emptyBoard(crypto.randomUUID()));
+  const [page, setPage] = useState(doc.pages[0].id);
+  const [plan, setPlan] = useState(session ? target.plan : null);
+  const { status, save, retry } = useBoardSave(target.id, session ? undefined : savePlanAction);
+  const change = (next: BoardDoc) => {
+    setDoc(next);
     save(next);
   };
-  const lesson = () =>
-    change(
-      emptyScene(
-        lessonFrames([
-          t("lesson.warmup"),
-          t("lesson.words"),
-          t("lesson.grammar"),
-          t("lesson.practice"),
-          t("lesson.homework"),
-        ]),
-      ),
-    );
-
+  const picker = usePlanPicker({
+    sessionId: target.id,
+    doc,
+    apply: change,
+    goTo: setPage,
+    onPlan: setPlan,
+    first: askPlan,
+  });
   return (
     <div className="flex h-dvh flex-col bg-page text-navy">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-hairline bg-white px-4 py-2.5">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-control/45 bg-page px-4 py-2.5">
         <Link
           href={backHref}
           className="flex min-h-touch items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-teal hover:bg-teal-soft"
         >
           <ArrowLeft aria-hidden size={18} className="rtl:rotate-180" />
-          {t("prepare.back")}
+          {backLabel}
         </Link>
-        <div className="min-w-0 flex-1 leading-snug">
+        <div className="min-w-48 flex-1 leading-snug">
           <h1 className="truncate font-sans text-lg font-bold tracking-normal normal-case">
-            {t("prepare.title")} · {title}
+            {title}
           </h1>
           <p className="text-sm text-navy-muted">{when}</p>
         </div>
@@ -79,67 +95,39 @@ export function PrepareBoard({
             {t("retry")}
           </button>
         )}
+        {session && (
+          <>
+            <SaveToPlan doc={doc} plan={plan} />
+            <button
+              type="button"
+              onClick={() => picker.pick()}
+              className="flex min-h-touch items-center gap-1.5 rounded-xl bg-cinnamon px-4 text-sm font-bold text-navy hover:bg-[#d56d33]"
+            >
+              <Notebook aria-hidden size={18} />
+              {tp("session.pickTitle")}
+            </button>
+          </>
+        )}
       </header>
-      {scene ? (
-        <Board
-          scene={scene}
-          access="all"
-          onChange={change}
-          upload={boardUploader(sessionId)}
-          className="min-h-0 flex-1"
-        />
-      ) : (
-        <main id="main" className="grid flex-1 place-items-center p-6">
-          <section className="w-full max-w-md rounded-[22px] border border-hairline bg-white p-6">
-            <h2 className="font-sans text-lg font-semibold tracking-normal normal-case">
-              {t("prepare.startTitle")}
-            </h2>
-            <div className="mt-4 flex flex-col gap-2">
-              <StartButton
-                icon={<LayoutTemplate aria-hidden size={22} />}
-                title={t("prepare.lesson")}
-                hint={t("prepare.lessonHint")}
-                onClick={lesson}
-                main
-              />
-              <StartButton
-                icon={<Square aria-hidden size={22} />}
-                title={t("prepare.blank")}
-                hint={t("prepare.blankHint")}
-                onClick={() => change(emptyScene())}
-              />
-            </div>
-          </section>
-        </main>
+      {plan && (
+        <p className="flex items-center gap-2 border-b border-[#c6e6e6] bg-teal-soft px-4 py-2 text-sm">
+          <Notebook aria-hidden size={18} weight="fill" className="flex-none text-teal" />
+          {tp("session.fromPlan", { name: plan.name })}
+        </p>
       )}
+      <PagedBoard
+        doc={doc}
+        page={page}
+        onPage={setPage}
+        access="all"
+        onChange={change}
+        onFromPlan={session ? () => picker.pick(true) : undefined}
+        upload={
+          session ? boardUploader(target.id) : boardUploader(target.id, uploadPlanImageAction)
+        }
+        className="min-h-0 flex-1"
+      />
+      {picker.element}
     </div>
-  );
-}
-
-function StartButton({
-  icon,
-  title,
-  hint,
-  main,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  hint: string;
-  main?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex items-center gap-3 rounded-[14px] px-4 py-3 text-start ${main ? "border-2 border-cinnamon bg-cinnamon-soft" : "border border-hairline bg-white hover:bg-surface"}`}
-    >
-      {icon}
-      <span className="flex flex-col">
-        <span className="font-semibold">{title}</span>
-        <span className="text-sm text-navy-muted">{hint}</span>
-      </span>
-    </button>
   );
 }

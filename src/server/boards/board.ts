@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { boardFiles, classes, files, sessionBoards, sessions, teachers } from "@/db/schema";
-import { boardScene, type Scene } from "@/lib/board/scene";
+import { storedBoard, type BoardDoc } from "@/lib/board/scene";
 import { learnerPlace } from "../live/room";
 
 /** A board's session, as the prepare page and the review page show it. */
@@ -17,9 +17,12 @@ const sessionColumns = {
   level: classes.level,
 };
 
-/** A stored scene that no longer parses (should not happen) opens as no board, not an error. */
-const parsedScene = (scene: unknown): Scene | null => {
-  const parsed = boardScene.safeParse(scene);
+/**
+ * A stored board, as pages (one saved before pages opens as one page). One that no longer parses
+ * (should not happen) opens as no board, not an error.
+ */
+const parsedBoard = (stored: unknown): BoardDoc | null => {
+  const parsed = storedBoard.safeParse(stored);
   return parsed.success ? parsed.data : null;
 };
 
@@ -31,20 +34,20 @@ export async function teacherBoard(teacherId: string, sessionId: string) {
     .innerJoin(classes, eq(classes.id, sessions.classId))
     .leftJoin(sessionBoards, eq(sessionBoards.sessionId, sessions.id))
     .where(and(eq(sessions.id, sessionId), eq(sessions.teacherId, teacherId)));
-  return row ? { session: row.session, scene: parsedScene(row.scene) } : null;
+  return row ? { session: row.session, doc: parsedBoard(row.scene) } : null;
 }
 
 /** The session's board, for a caller that already checked access (the classroom page). */
-export async function sessionScene(sessionId: string) {
+export async function sessionBoard(sessionId: string) {
   const [row] = await db
     .select({ scene: sessionBoards.scene })
     .from(sessionBoards)
     .where(eq(sessionBoards.sessionId, sessionId));
-  return row ? parsedScene(row.scene) : null;
+  return row ? parsedBoard(row.scene) : null;
 }
 
 /** Saves the teacher's board for one of their sessions; false when the session isn't theirs. */
-export async function saveBoard(teacherId: string, sessionId: string, scene: Scene) {
+export async function saveBoard(teacherId: string, sessionId: string, doc: BoardDoc) {
   const [own] = await db
     .select({ id: sessions.id })
     .from(sessions)
@@ -52,10 +55,10 @@ export async function saveBoard(teacherId: string, sessionId: string, scene: Sce
   if (!own) return false;
   await db
     .insert(sessionBoards)
-    .values({ sessionId, teacherId, scene })
+    .values({ sessionId, teacherId, scene: doc })
     .onConflictDoUpdate({
       target: sessionBoards.sessionId,
-      set: { scene, updatedAt: new Date() },
+      set: { scene: doc, updatedAt: new Date() },
     });
   return true;
 }
@@ -79,13 +82,16 @@ export async function learnerBoard(userId: string, sessionId: string, now = new 
     .where(eq(sessions.id, sessionId));
   if (!row || row.session.status === "cancelled" || row.session.endsAt > now) return null;
   if (!(await learnerPlace(userId, row.session))) return null;
-  const scene = parsedScene(row.scene);
-  return scene && { session: row.session, scene };
+  const doc = parsedBoard(row.scene);
+  return doc && { session: row.session, doc };
 }
 
-/** A board's page image, if this user is the session's teacher or has a place in the session. */
+/**
+ * A board's page image, if this user is the teacher or has a place in one of the sessions it is on
+ * (a lesson plan's image can be on many).
+ */
 export async function readableBoardFile(userId: string, fileId: string) {
-  const [row] = await db
+  const rows = await db
     .select({
       file: files,
       sessionId: boardFiles.sessionId,
@@ -98,12 +104,14 @@ export async function readableBoardFile(userId: string, fileId: string) {
     .innerJoin(sessions, eq(sessions.id, boardFiles.sessionId))
     .innerJoin(teachers, eq(teachers.id, sessions.teacherId))
     .where(eq(boardFiles.fileId, fileId));
-  if (!row) return null;
-  if (row.teacherUserId === userId) return row.file;
-  const place = await learnerPlace(userId, {
-    id: row.sessionId,
-    kind: row.kind,
-    classId: row.classId,
-  });
-  return place ? row.file : null;
+  for (const row of rows) {
+    if (row.teacherUserId === userId) return row.file;
+    const place = await learnerPlace(userId, {
+      id: row.sessionId,
+      kind: row.kind,
+      classId: row.classId,
+    });
+    if (place) return row.file;
+  }
+  return null;
 }

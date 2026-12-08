@@ -8,3 +8,4 @@ export * from "./homework";
 export * from "./paths";
 export * from "./assessments";
 export * from "./finance";
+export * from "./plans";

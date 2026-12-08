@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/server/auth/current";
 import { readableBoardFile } from "@/server/boards/board";
 import { openFile } from "@/server/files/storage";
+import { readablePlanFile } from "@/server/plans/plans";
 import { readableFile } from "@/server/homework/access";
 
 /** `bytes=start-end` (Safari asks for audio in ranges); null when absent or unsatisfiable. */
@@ -20,7 +21,9 @@ export async function GET(request: Request, { params }: RouteContext<"/api/files
   const user = await getCurrentUser();
   const file =
     user && id.success
-      ? ((await readableFile(user.id, id.data)) ?? (await readableBoardFile(user.id, id.data)))
+      ? ((await readableFile(user.id, id.data)) ??
+        (await readableBoardFile(user.id, id.data)) ??
+        (await readablePlanFile(user.id, id.data)))
       : null;
   if (!file) return new Response(null, { status: 404 });
 

@@ -9,6 +9,7 @@ import { formatDate, formatTime } from "@/lib/format";
 import { classTitle } from "@/lib/names";
 import { requireTeacher } from "@/server/auth/current";
 import { teacherBoard } from "@/server/boards/board";
+import { hasPlans, sessionPlan } from "@/server/plans/plans";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Board.prepare");
@@ -28,15 +29,22 @@ async function Prepare({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const board = z.uuid().safeParse(id).success ? await teacherBoard(teacherId, id) : null;
   if (!board) notFound();
-  const locale = (await getLocale()) as Locale;
+  const [locale, t, plan, plans] = await Promise.all([
+    getLocale() as Promise<Locale>,
+    getTranslations("Board.prepare"),
+    sessionPlan(teacherId, id),
+    board.doc ? false : hasPlans(teacherId),
+  ]);
   const { session } = board;
   return (
     <PrepareBoard
-      sessionId={session.id}
-      initial={board.scene}
-      title={`${classTitle(session, locale)} · ${session.level}`}
+      target={{ kind: "session", id: session.id, plan }}
+      initial={board.doc}
+      askPlan={plans}
+      title={`${t("title")} · ${classTitle(session, locale)} · ${session.level}`}
       when={`${formatDate(session.startsAt, locale)} · ${formatTime(session.startsAt, locale)}`}
       backHref={`/admin/classes/${session.classId}`}
+      backLabel={t("back")}
     />
   );
 }

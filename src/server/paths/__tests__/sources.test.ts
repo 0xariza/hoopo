@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db";
-import { createTeacher, createUser, resetDb } from "@/test/factories";
+import { classPaths } from "@/db/schema";
+import { createClass, createTeacher, createUser, resetDb } from "@/test/factories";
 import {
   addStationAfter,
   createSource,
@@ -9,6 +10,7 @@ import {
   isStationComplete,
   listSources,
   mapState,
+  nextLevel,
   moveStation,
   newSourceSchema,
   saveStation,
@@ -99,8 +101,35 @@ describe("sources", () => {
       [3, 2, ""],
     ]);
     expect(await listSources(tid)).toEqual([
-      expect.objectContaining({ id, total: 3, done: 0, state: "partial" }),
+      expect.objectContaining({
+        id,
+        total: 3,
+        done: 0,
+        state: "partial",
+        next: "B1",
+        skills: 0,
+        sessions: 6,
+        classes: 0,
+      }),
     ]);
+  });
+
+  it("totals skills and counts the classes that follow a source", async () => {
+    const id = await createSource(newSource({ chapters: "1" }), tid);
+    const [s] = (await getSource(tid, id))!.stations;
+    await saveStation(tid, s.id, station());
+    for (const weekday of [0, 1] as const) {
+      const c = await createClass(db, {
+        teacherId: tid,
+        sessionCount: 2,
+        startsOn: "2026-11-21",
+        slots: [{ weekday, time: "18:00" }],
+      });
+      await db.insert(classPaths).values({ classId: c.id, sourceId: id });
+    }
+    expect((await listSources(tid))[0]).toMatchObject({ skills: 3, sessions: 3, classes: 2 });
+    expect(nextLevel("A1")).toBe("A2");
+    expect(nextLevel("C2")).toBeNull();
   });
 
   it("saves a station with its skills and counts it complete", async () => {

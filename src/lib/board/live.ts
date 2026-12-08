@@ -1,24 +1,26 @@
 import { z } from "zod";
-import { boardItem, boardScene, itemId, learnerItem, type BoardItem } from "./scene";
+import { boardItem, boardPage, itemId, learnerItem, MAX_ITEMS, type BoardItem } from "./scene";
 
 /**
- * What travels on the room's "board" text streams. The teacher sends the whole board when a
- * learner asks for it ("hello") and when the frames change; otherwise only the items that changed
- * ("ops"), numbered, so a learner who missed one asks for the whole board again. A learner, when
- * allowed, sends what they add and takes back their own last item. Anyone in the room can send
- * anything, so every message is checked, and only the teacher's boards are shown.
+ * What travels on the room's "board" text streams. Learners see the page the teacher is on: the
+ * teacher sends that whole page when a learner asks for it ("hello"), when they turn to another
+ * page and when its frames or name change; otherwise only the items that changed ("ops"),
+ * numbered, so a learner who missed one asks for the whole page again. A learner, when allowed,
+ * sends what they add to the page they see and takes back their own last item. Anyone in the
+ * room can send anything, so every message is checked, and only the teacher's pages are shown.
  */
 export const boardMessage = z.discriminatedUnion("t", [
-  z.object({ t: z.literal("scene"), seq: z.number().int().nonnegative(), scene: boardScene }),
+  z.object({ t: z.literal("scene"), seq: z.number().int().nonnegative(), page: boardPage }),
   z.object({
     t: z.literal("ops"),
     seq: z.number().int().positive(),
-    put: z.array(boardItem).max(4000),
-    del: z.array(itemId).max(4000),
+    page: itemId,
+    put: z.array(boardItem).max(MAX_ITEMS),
+    del: z.array(itemId).max(MAX_ITEMS),
   }),
   z.object({ t: z.literal("hello") }),
-  z.object({ t: z.literal("add"), item: learnerItem }),
-  z.object({ t: z.literal("del"), id: itemId }),
+  z.object({ t: z.literal("add"), page: itemId, item: learnerItem }),
+  z.object({ t: z.literal("del"), page: itemId, id: itemId }),
 ]);
 export type BoardMessage = z.infer<typeof boardMessage>;
 

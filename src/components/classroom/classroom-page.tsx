@@ -12,7 +12,7 @@ import {
 } from "@/server/live/actions";
 import { guestRoom } from "@/server/live/guest";
 import { teacherLevelCheck, visitorLevelCheck } from "@/server/live/level-check";
-import { sessionScene } from "@/server/boards/board";
+import { sessionBoard } from "@/server/boards/board";
 import { roomFor } from "@/server/live/room";
 import { Classroom } from "./classroom";
 import { ClosedRoom } from "./closed-room";
@@ -60,7 +60,7 @@ export async function ClassroomPage({ user, sessionId }: { user: SessionUser; se
         moderation: true,
         board: {
           teacherIdentity: room.teacherUserId,
-          scene: teacher ? await sessionScene(room.sessionId) : null,
+          doc: teacher ? await sessionBoard(room.sessionId) : null,
         },
       }}
     />
@@ -161,7 +161,7 @@ export async function GuestPage({ code }: { code: string }) {
         backLabel: t("levelCheck.backSite"),
         moderation: true,
         guest: true,
-        board: { teacherIdentity: room.teacherUserId, scene: null },
+        board: { teacherIdentity: room.teacherUserId, doc: null },
       }}
     />
   );

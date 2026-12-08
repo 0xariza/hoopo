@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { SettingsForm } from "@/components/admin/finance/forms";
-import { BackLink } from "@/components/admin/learners/back-link";
+import { FinanceHeader } from "@/components/admin/finance/finance-header";
 import { db } from "@/db";
 import { requireTeacher } from "@/server/auth/current";
 import { getSettings } from "@/server/billing/settings";
@@ -29,13 +29,11 @@ async function Settings() {
     getSettings(db, teacherId),
   ]);
   return (
-    <div className="max-w-2xl space-y-5">
-      <BackLink href="/admin/finance" label={t("back")} />
-      <header>
-        <h1 className="text-4xl sm:text-5xl">{t("title")}</h1>
-        <p className="mt-1">{t("lead")}</p>
-      </header>
-      <SettingsForm settings={settings} />
+    <div className="space-y-5">
+      <FinanceHeader current="settings" title={t("title")} lead={t("lead")} />
+      <div className="max-w-2xl">
+        <SettingsForm settings={settings} />
+      </div>
     </div>
   );
 }

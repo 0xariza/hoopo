@@ -3,16 +3,24 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db";
 import { enrollments, files, sessions } from "@/db/schema";
 import { fromTehranTime } from "@/lib/format";
-import { emptyScene, lessonFrames, type Scene } from "@/lib/board/scene";
+import { emptyBoard, type BoardDoc } from "@/lib/board/scene";
 import { createClass, createLearner, createTeacher, createUser, resetDb } from "@/test/factories";
 import { learnerBoard, linkBoardFiles, readableBoardFile, saveBoard, teacherBoard } from "../board";
 
 beforeEach(() => resetDb(db));
 
 const at = (time: string) => fromTehranTime("2026-10-24", time);
-const scene: Scene = {
-  ...emptyScene(lessonFrames(["Warm-up", "Words", "Grammar", "Practice", "Homework"])),
-  items: [{ id: "a", kind: "note", sticky: true, x: 0, y: 0, text: "Hi", fill: "#fdf3d8" }],
+const scene: BoardDoc = {
+  v: 2,
+  pages: [
+    {
+      id: "p1",
+      name: "Warm-up",
+      frames: [{ name: "Warm-up", x: 0, y: 0, w: 1000, h: 640 }],
+      items: [{ id: "a", kind: "note", sticky: true, x: 0, y: 0, text: "Hi", fill: "#fdf3d8" }],
+    },
+    { id: "p2", frames: [], items: [] },
+  ],
 };
 
 /** Mona's Saturday 08:00–09:30 class with Sara in it; Reza teaches elsewhere; Ali has no place. */
@@ -38,12 +46,12 @@ async function setup() {
 describe("teacher boards", () => {
   it("opens an own session without a board, then saves and reopens it", async () => {
     const { teacher, session } = await setup();
-    expect((await teacherBoard(teacher.id, session.id))?.scene).toBeNull();
+    expect((await teacherBoard(teacher.id, session.id))?.doc).toBeNull();
     expect(await saveBoard(teacher.id, session.id, scene)).toBe(true);
-    expect((await teacherBoard(teacher.id, session.id))?.scene).toEqual(scene);
+    expect((await teacherBoard(teacher.id, session.id))?.doc).toEqual(scene);
     // A second save replaces the first.
-    expect(await saveBoard(teacher.id, session.id, emptyScene())).toBe(true);
-    expect((await teacherBoard(teacher.id, session.id))?.scene).toEqual(emptyScene());
+    expect(await saveBoard(teacher.id, session.id, emptyBoard("p1"))).toBe(true);
+    expect((await teacherBoard(teacher.id, session.id))?.doc).toEqual(emptyBoard("p1"));
   });
 
   it("never reaches another teacher's session", async () => {
@@ -58,7 +66,7 @@ describe("learner review", () => {
     const { teacher, saraUser, aliUser, session } = await setup();
     await saveBoard(teacher.id, session.id, scene);
     expect(await learnerBoard(saraUser.id, session.id, at("09:00"))).toBeNull();
-    expect((await learnerBoard(saraUser.id, session.id, at("09:31")))?.scene).toEqual(scene);
+    expect((await learnerBoard(saraUser.id, session.id, at("09:31")))?.doc).toEqual(scene);
     expect(await learnerBoard(aliUser.id, session.id, at("09:31"))).toBeNull();
   });
 

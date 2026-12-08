@@ -1,4 +1,14 @@
-import type { BoardItem, Frame, Point } from "./scene";
+import {
+  MAX_POINTS,
+  type BoardItem,
+  type Frame,
+  type Point,
+  type Shape,
+  type ShapeItem,
+} from "./scene";
+import { noteHeight, noteWidth } from "./text";
+
+export { noteHeight, noteWidth };
 
 /** An axis-aligned box in world units. */
 export type Box = { x: number; y: number; w: number; h: number };
@@ -15,11 +25,6 @@ export const xf = (i: BoardItem) => ({
   sc: i.sc ?? 1,
   rot: i.rot ?? 0,
 });
-
-/** A text note grows with its text; a sticky note is a fixed square. */
-export const noteWidth = (i: Extract<BoardItem, { kind: "note" }>) =>
-  i.sticky ? 260 : Math.max(120, i.text.length * 22);
-export const noteHeight = (i: Extract<BoardItem, { kind: "note" }>) => (i.sticky ? 200 : 48);
 
 /** The item's box before its own transform. */
 export function baseBox(i: BoardItem): Box {
@@ -126,28 +131,172 @@ export function inPolygon(p: Point, poly: Point[]) {
 
 const f = (p: Point) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
 
-/** The SVG path of an ink item, in its own (untransformed) space. */
-export function pathOf(i: Extract<BoardItem, { kind: "stroke" | "shape" }>) {
-  if (i.kind === "stroke") return `M${i.pts.map(f).join(" L ")}`;
-  const { a, b } = i;
-  if (i.shape === "line") return `M${f(a)} L ${f(b)}`;
-  if (i.shape === "arrow") {
-    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]),
-      len = Math.max(22, i.size * 5);
-    const h1: Point = [b[0] - len * Math.cos(ang - 0.5), b[1] - len * Math.sin(ang - 0.5)];
-    const h2: Point = [b[0] - len * Math.cos(ang + 0.5), b[1] - len * Math.sin(ang + 0.5)];
-    return `M${f(a)} L ${f(b)} M${f(h1)} L ${f(b)} L ${f(h2)}`;
+/**
+ * A pen line through its points, smoothed: each point bends the line towards it and the line
+ * passes through the midpoints between them, so it shows no corners. One point is a dot.
+ */
+export function strokePath(pts: Point[]) {
+  if (pts.length < 3) return `M${f(pts[0])} L ${f(pts.at(-1)!)}`;
+  let d = `M${f(pts[0])}`;
+  for (let k = 1; k < pts.length - 1; k++) {
+    const [a, b] = [pts[k], pts[k + 1]];
+    d += ` Q ${f(a)} ${f([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])}`;
   }
-  const x0 = Math.min(a[0], b[0]),
-    y0 = Math.min(a[1], b[1]),
-    x1 = Math.max(a[0], b[0]),
-    y1 = Math.max(a[1], b[1]);
-  if (i.shape === "rect")
-    return `M${f([x0, y0])} L ${f([x1, y0])} L ${f([x1, y1])} L ${f([x0, y1])} Z`;
-  const rx = Math.max(1, (x1 - x0) / 2),
-    ry = Math.max(1, (y1 - y0) / 2),
+  return `${d} L ${f(pts.at(-1)!)}`;
+}
+
+/** A pen line longer than a board line may be goes in pieces that meet end to start. */
+export function splitStroke(
+  i: Extract<BoardItem, { kind: "stroke" }>,
+  newId: () => string,
+): Extract<BoardItem, { kind: "stroke" }>[] {
+  if (i.pts.length <= MAX_POINTS) return [i];
+  const pieces = [];
+  for (let k = 0; k < i.pts.length - 1; k += MAX_POINTS - 1)
+    pieces.push({ ...i, id: k ? newId() : i.id, pts: i.pts.slice(k, k + MAX_POINTS) });
+  return pieces;
+}
+
+/** The SVG path of an ink item, in its own (untransformed) space; an arrow's heads: `headOf`. */
+export function pathOf(i: Extract<BoardItem, { kind: "stroke" | "shape" }>) {
+  if (i.kind === "stroke") return strokePath(i.pts);
+  const { a, b } = i;
+  if (!isClosed(i.shape)) return `M${f(a)} L ${f(b)}`;
+  const { x0, y0, x1, y1 } = corners(i);
+  if (i.shape === "ellipse") {
+    const rx = Math.max(1, (x1 - x0) / 2),
+      ry = Math.max(1, (y1 - y0) / 2),
+      cy = (y0 + y1) / 2;
+    return `M${f([x0, cy])} A ${rx} ${ry} 0 1 0 ${f([x1, cy])} A ${rx} ${ry} 0 1 0 ${f([x0, cy])}`;
+  }
+  if (i.shape === "round") {
+    const r = roundness(x1 - x0, y1 - y0);
+    return `M${f([x0 + r, y0])} H ${x1 - r} A ${r} ${r} 0 0 1 ${x1} ${y0 + r} V ${y1 - r} A ${r} ${r} 0 0 1 ${x1 - r} ${y1} H ${x0 + r} A ${r} ${r} 0 0 1 ${x0} ${y1 - r} V ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} Z`;
+  }
+  return `M${outline(i).map(f).join(" L ")} Z`;
+}
+
+/** An arrow's head (both, for a double arrow), drawn solid even on a dashed arrow; else "". */
+export function headOf(i: BoardItem) {
+  if (i.kind !== "shape" || (i.shape !== "arrow" && i.shape !== "arrows")) return "";
+  const head = (from: Point, to: Point) => {
+    const ang = Math.atan2(to[1] - from[1], to[0] - from[0]),
+      len = Math.max(22, i.size * 5);
+    const h1: Point = [to[0] - len * Math.cos(ang - 0.5), to[1] - len * Math.sin(ang - 0.5)];
+    const h2: Point = [to[0] - len * Math.cos(ang + 0.5), to[1] - len * Math.sin(ang + 0.5)];
+    return `M${f(h1)} L ${f(to)} L ${f(h2)}`;
+  };
+  return i.shape === "arrows" ? `${head(i.a, i.b)} ${head(i.b, i.a)}` : head(i.a, i.b);
+}
+
+const CLOSED = new Set<Shape>([
+  "rect",
+  "round",
+  "ellipse",
+  "triangle",
+  "diamond",
+  "star",
+  "bubble",
+]);
+/** Whether the shape has an inside, which may be filled. */
+export const isClosed = (s: Shape) => CLOSED.has(s);
+
+/** A filled shape's see-through inside, as an opacity of its colour. */
+export const LIGHT_FILL = 0.18;
+
+/** The dash pattern of a shape's line, in world units (none: solid); dots need round ends. */
+export function dashOf(i: BoardItem): number[] | null {
+  if (i.kind !== "shape" || !i.dash || i.dash === "solid") return null;
+  return i.dash === "dashed" ? [i.size * 3, i.size * 2.5] : [0, i.size * 2.2];
+}
+
+function corners(i: ShapeItem) {
+  const { a, b } = i;
+  return {
+    x0: Math.min(a[0], b[0]),
+    y0: Math.min(a[1], b[1]),
+    x1: Math.max(a[0], b[0]),
+    y1: Math.max(a[1], b[1]),
+  };
+}
+
+const roundness = (w: number, h: number) => Math.min(w, h) * 0.2;
+
+/** A closed shape's corners, in order (curves sampled), without repeating the first. */
+function outline(i: ShapeItem): Point[] {
+  const { x0, y0, x1, y1 } = corners(i),
+    w = x1 - x0,
+    h = y1 - y0,
+    cx = (x0 + x1) / 2,
     cy = (y0 + y1) / 2;
-  return `M${f([x0, cy])} A ${rx} ${ry} 0 1 0 ${f([x1, cy])} A ${rx} ${ry} 0 1 0 ${f([x0, cy])}`;
+  // n + 1 points along an arc of `sweep` radians from angle `from`.
+  const arc = (
+    ox: number,
+    oy: number,
+    rx: number,
+    ry: number,
+    from: number,
+    sweep: number,
+    n: number,
+  ) =>
+    Array.from({ length: n + 1 }, (_, k): Point => {
+      const t = from + (k / n) * sweep;
+      return [ox + Math.cos(t) * rx, oy + Math.sin(t) * ry];
+    });
+  const q = Math.PI / 2;
+  switch (i.shape) {
+    case "triangle":
+      return [
+        [cx, y0],
+        [x1, y1],
+        [x0, y1],
+      ];
+    case "diamond":
+      return [
+        [cx, y0],
+        [x1, cy],
+        [cx, y1],
+        [x0, cy],
+      ];
+    case "star":
+      // Five points, the first straight up; the inner corners at 40% of the way out.
+      return Array.from({ length: 10 }, (_, k): Point => {
+        const t = -Math.PI / 2 + (k * Math.PI) / 5,
+          r = k % 2 ? 0.4 : 1;
+        return [cx + (Math.cos(t) * r * w) / 2, cy + (Math.sin(t) * r * h) / 2];
+      });
+    case "bubble": {
+      // A speech bubble: a box over the bottom fifth, with its tail at the bottom left.
+      const yb = y0 + h * 0.8;
+      return [
+        [x0, y0],
+        [x1, y0],
+        [x1, yb],
+        [x0 + w * 0.42, yb],
+        [x0 + w * 0.18, y1],
+        [x0 + w * 0.22, yb],
+        [x0, yb],
+      ];
+    }
+    case "ellipse":
+      return arc(cx, cy, w / 2, h / 2, 0, 4 * q, 32).slice(0, -1);
+    case "round": {
+      const r = roundness(w, h);
+      return [
+        ...arc(x1 - r, y0 + r, r, r, -q, q, 3),
+        ...arc(x1 - r, y1 - r, r, r, 0, q, 3),
+        ...arc(x0 + r, y1 - r, r, r, q, q, 3),
+        ...arc(x0 + r, y0 + r, r, r, 2 * q, q, 3),
+      ];
+    }
+    default:
+      return [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+      ];
+  }
 }
 
 /** SVG transform for ink: move, then scale and rotate around the item's own centre. */
@@ -163,29 +312,12 @@ export function cssTransform(i: BoardItem) {
   return `translate(${t.tx}px,${t.ty}px) rotate(${t.rot}deg) scale(${t.sc})`;
 }
 
-/** Points along an ink item, in its own space (for the eraser). */
+/** Points along an ink item, in its own space (for the eraser): closed shapes come back round. */
 function inkPoints(i: Extract<BoardItem, { kind: "stroke" | "shape" }>): Point[] {
   if (i.kind === "stroke") return i.pts;
-  const { a, b } = i;
-  if (i.shape === "line" || i.shape === "arrow") return [a, b];
-  const x0 = Math.min(a[0], b[0]),
-    y0 = Math.min(a[1], b[1]),
-    x1 = Math.max(a[0], b[0]),
-    y1 = Math.max(a[1], b[1]);
-  if (i.shape === "rect")
-    return [
-      [x0, y0],
-      [x1, y0],
-      [x1, y1],
-      [x0, y1],
-      [x0, y0],
-    ];
-  const cx = (x0 + x1) / 2,
-    cy = (y0 + y1) / 2;
-  return Array.from({ length: 33 }, (_, k): Point => {
-    const t = (k / 32) * Math.PI * 2;
-    return [cx + (Math.cos(t) * (x1 - x0)) / 2, cy + (Math.sin(t) * (y1 - y0)) / 2];
-  });
+  if (!isClosed(i.shape)) return [i.a, i.b];
+  const pts = outline(i);
+  return [...pts, pts[0]];
 }
 
 function segmentDistance(p: Point, a: Point, b: Point) {
@@ -222,6 +354,48 @@ export function withAttached(items: BoardItem[], ids: string[]) {
   });
   return [...ids, ...on.map((i) => i.id)];
 }
+
+export type Restack = "front" | "back" | "forward" | "backward";
+
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * The selected items brought forward or sent back: all the way, or one step, which passes the
+ * next thing they overlap (passing something elsewhere on the board would change nothing seen).
+ */
+export function restack(items: BoardItem[], ids: string[], how: Restack): BoardItem[] {
+  const picked = new Set(ids);
+  const on = items.filter((i) => picked.has(i.id));
+  if (how === "front" || how === "back") {
+    const off = items.filter((i) => !picked.has(i.id));
+    return how === "front" ? [...off, ...on] : [...on, ...off];
+  }
+  const up = how === "forward";
+  const out = [...items];
+  // The one nearest the move goes first, so a group keeps its own order.
+  for (const i of up ? on.reverse() : on) {
+    const from = out.indexOf(i);
+    const box = bbox(i);
+    let to = -1;
+    for (let k = from + (up ? 1 : -1); k >= 0 && k < out.length; k += up ? 1 : -1)
+      if (!picked.has(out[k].id) && overlaps(box, bbox(out[k]))) {
+        to = k;
+        break;
+      }
+    if (to < 0) continue;
+    out.splice(from, 1);
+    out.splice(to, 0, i);
+  }
+  return out;
+}
+
+/** What sits on a lesson frame (its centre inside it): it moves, is cut and copied with it. */
+export const onFrame = (items: BoardItem[], f: Box) =>
+  items.filter((i) => {
+    const [cx, cy] = centerOf(bbox(i));
+    return cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
+  });
 
 /** Room for something new: right of everything on the board, level with world height `y`. */
 export function freeSpot(
@@ -316,7 +490,7 @@ export function eraseAt(
   // Points close enough together that the eraser can't slip between two of them.
   const step = Math.max(r / 2, 0.5);
   const pts: Point[] = [i.pts[0]];
-  for (let k = 1; k < i.pts.length && pts.length < 5000; k++) {
+  for (let k = 1; k < i.pts.length && pts.length < MAX_POINTS; k++) {
     const [a, b] = [i.pts[k - 1], i.pts[k]];
     const n = Math.min(50, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
     for (let j = 1; j <= n; j++)
@@ -333,7 +507,7 @@ export function eraseAt(
   return pieces
     .filter((pp) => pp.length > 1)
     .map((pp) => {
-      const piece = { ...i, id: newId(), pts: pp.slice(0, 5000) };
+      const piece = { ...i, id: newId(), pts: pp.slice(0, MAX_POINTS) };
       const c2 = centerOf(baseBox(piece));
       // Where the piece's own centre lands under the original transform, minus where it is.
       const at = placed(i, c2);

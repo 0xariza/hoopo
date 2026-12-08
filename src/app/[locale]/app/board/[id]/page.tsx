@@ -32,7 +32,7 @@ async function Review({ params }: { params: Promise<{ id: string }> }) {
   const { session } = board;
   return (
     <ReviewBoard
-      scene={board.scene}
+      doc={board.doc}
       title={`${classTitle(session, locale)} · ${session.level}`}
       when={`${formatDate(session.startsAt, locale)} · ${formatTime(session.startsAt, locale)}`}
     />

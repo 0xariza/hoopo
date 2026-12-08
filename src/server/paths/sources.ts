@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import {
   cefrLevelEnum,
+  classPaths,
   classPathStations,
   learningSources,
   stationSkills,
@@ -41,6 +42,11 @@ export const stationSchema = z.object({
     .pipe(z.array(z.string())),
 });
 export type StationInput = z.infer<typeof stationSchema>;
+
+type Level = (typeof cefrLevelEnum.enumValues)[number];
+/** The CEFR level a map leads to, or null after C2. */
+export const nextLevel = (level: Level): Level | null =>
+  cefrLevelEnum.enumValues[cefrLevelEnum.enumValues.indexOf(level) + 1] ?? null;
 
 /** A station is ready for classes once it has a title and 3–4 skills. */
 export const isStationComplete = (s: { title: string; skillCount: number }) =>
@@ -88,7 +94,7 @@ async function skillCounts(stationIds: string[]) {
   return new Map(rows.map((r) => [r.stationId, r.n]));
 }
 
-/** The teacher's sources (newest first) with their map state. */
+/** The teacher's sources (newest first) with their map state, skill and session totals and how many classes follow each. */
 export async function listSources(teacherId: string) {
   const sources = await db
     .select({ id: learningSources.id, title: learningSources.title, level: learningSources.level })
@@ -96,24 +102,38 @@ export async function listSources(teacherId: string) {
     .where(and(eq(learningSources.teacherId, teacherId), isNull(learningSources.archivedAt)))
     .orderBy(sql`${learningSources.createdAt} desc`);
   if (!sources.length) return [];
-  const rows = await db
-    .select({ id: stations.id, sourceId: stations.sourceId, title: stations.title })
-    .from(stations)
-    .where(
-      inArray(
-        stations.sourceId,
-        sources.map((s) => s.id),
-      ),
-    );
+  const ids = sources.map((s) => s.id);
+  const [rows, used] = await Promise.all([
+    db
+      .select({
+        id: stations.id,
+        sourceId: stations.sourceId,
+        title: stations.title,
+        plannedSessions: stations.plannedSessions,
+      })
+      .from(stations)
+      .where(inArray(stations.sourceId, ids)),
+    db
+      .select({ sourceId: classPaths.sourceId, n: sql<number>`count(*)::int` })
+      .from(classPaths)
+      .where(inArray(classPaths.sourceId, ids))
+      .groupBy(classPaths.sourceId),
+  ]);
   const counts = await skillCounts(rows.map((r) => r.id));
-  return sources.map((s) => ({
-    ...s,
-    ...mapState(
-      rows
-        .filter((r) => r.sourceId === s.id)
-        .map((r) => ({ title: r.title, skillCount: counts.get(r.id) ?? 0 })),
-    ),
-  }));
+  const classes = new Map(used.map((u) => [u.sourceId, u.n]));
+  return sources.map((s) => {
+    const own = rows
+      .filter((r) => r.sourceId === s.id)
+      .map((r) => ({ ...r, skillCount: counts.get(r.id) ?? 0 }));
+    return {
+      ...s,
+      ...mapState(own),
+      next: nextLevel(s.level),
+      skills: own.reduce((a, r) => a + r.skillCount, 0),
+      sessions: own.reduce((a, r) => a + r.plannedSessions, 0),
+      classes: classes.get(s.id) ?? 0,
+    };
+  });
 }
 
 /** One source with its stations in order and each station's skills, or null when not this teacher's. */

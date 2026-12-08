@@ -3,15 +3,17 @@
 import { ArrowLeft } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import type { Scene } from "@/lib/board/scene";
-import { Board } from "./board";
+import { useState } from "react";
+import type { BoardDoc } from "@/lib/board/scene";
+import { PagedBoard } from "./pages";
 
 /** A learner looks back at a class's board after the class: read only. */
-export function ReviewBoard({ scene, title, when }: { scene: Scene; title: string; when: string }) {
+export function ReviewBoard({ doc, title, when }: { doc: BoardDoc; title: string; when: string }) {
   const t = useTranslations("Board");
+  const [page, setPage] = useState(doc.pages[0].id);
   return (
     <div className="flex h-dvh flex-col bg-page text-navy">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-hairline bg-white px-4 py-2.5">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-control/45 bg-page px-4 py-2.5">
         <Link
           href="/app/schedule"
           className="flex min-h-touch items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-teal hover:bg-teal-soft"
@@ -30,7 +32,13 @@ export function ReviewBoard({ scene, title, when }: { scene: Scene; title: strin
         </span>
       </header>
       <main id="main" className="flex min-h-0 flex-1 flex-col">
-        <Board scene={scene} access="none" className="min-h-0 flex-1" />
+        <PagedBoard
+          doc={doc}
+          page={page}
+          onPage={setPage}
+          access="none"
+          className="min-h-0 flex-1"
+        />
       </main>
     </div>
   );

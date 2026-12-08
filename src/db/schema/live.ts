@@ -40,8 +40,9 @@ export const attendanceEvents = pgTable(
 );
 
 /**
- * A session's class board (M13): the scene the teacher prepares and teaches on. Its shape is
- * checked by `boardScene` (src/lib/board/scene.ts) on every save.
+ * A session's class board (M13): the pages the teacher prepares and teaches on. Its shape is
+ * checked by `boardDoc` (src/lib/board/scene.ts) on every save; boards saved before pages (a
+ * single scene) are read by `storedBoard`.
  */
 export const sessionBoards = pgTable("session_boards", {
   sessionId: uuid()
@@ -54,7 +55,10 @@ export const sessionBoards = pgTable("session_boards", {
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Page images on a board: the session's teacher and learners may read them. */
+/**
+ * Page images on a board: the session's teacher and learners may read them. One image may be on
+ * many sessions' boards, copied there from a lesson plan.
+ */
 export const boardFiles = pgTable(
   "board_files",
   {
@@ -63,8 +67,7 @@ export const boardFiles = pgTable(
       .references(() => sessions.id, { onDelete: "cascade" }),
     fileId: uuid()
       .notNull()
-      .unique()
       .references(() => files.id, { onDelete: "cascade" }),
   },
-  (t) => [index().on(t.sessionId)],
+  (t) => [primaryKey({ columns: [t.sessionId, t.fileId] }), index().on(t.fileId)],
 );

@@ -44,6 +44,7 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
         },
         { href: "/admin/students", label: t("nav.learners"), icon: "learners" },
         { href: "/admin/classes", label: t("nav.classes"), icon: "classes" },
+        { href: "/admin/plans", label: t("nav.plans"), icon: "plans", more: true },
         { href: "/admin/sources", label: t("nav.sources"), icon: "sources", more: true },
         {
           href: "/admin/homework",

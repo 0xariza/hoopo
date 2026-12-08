@@ -17,17 +17,39 @@ const transform = {
 };
 export const itemId = z.string().regex(/^[\w-]{1,40}$/);
 
+/** What one board may hold; the editor keeps within these, so a save is never refused. */
+export const MAX_POINTS = 5000;
+export const MAX_ITEMS = 4000;
+export const MAX_FRAMES = 30;
+export const MAX_NOTE = 500;
+export const MAX_PAGES = 20;
+
 export const strokeItem = z.object({
   id: itemId,
   kind: z.literal("stroke"),
-  pts: z.array(point).min(1).max(5000),
+  pts: z.array(point).min(1).max(MAX_POINTS),
   color,
   size: z.number().finite().positive().max(2000),
   op: z.number().min(0.05).max(1),
   ...transform,
 });
 
-export const SHAPES = ["line", "arrow", "rect", "ellipse"] as const;
+/** In the menu's order; arrows: an arrow with a head at both ends, round: a rounded rectangle. */
+export const SHAPES = [
+  "line",
+  "arrow",
+  "arrows",
+  "rect",
+  "round",
+  "ellipse",
+  "triangle",
+  "diamond",
+  "star",
+  "bubble",
+] as const;
+/** A shape's inside (closed shapes only) and its line (2026-12-07); none means the first. */
+export const FILLS = ["none", "light", "solid"] as const;
+export const DASHES = ["solid", "dashed", "dotted"] as const;
 export const shapeItem = z.object({
   id: itemId,
   kind: z.literal("shape"),
@@ -36,7 +58,29 @@ export const shapeItem = z.object({
   b: point,
   color,
   size: z.number().finite().positive().max(2000),
+  fill: z.enum(FILLS).optional(),
+  dash: z.enum(DASHES).optional(),
   ...transform,
+});
+
+/** A text box's look (2026-12-07), for the whole box; see text.ts. */
+export const FONTS = ["sans", "serif", "display", "hand"] as const;
+export const ALIGNS = ["start", "center", "end"] as const;
+export const SPACINGS = ["tight", "normal", "wide"] as const;
+export const MIN_TEXT = 16;
+export const MAX_TEXT = 120;
+export const textStyle = z.object({
+  font: z.enum(FONTS),
+  size: z.number().finite().min(MIN_TEXT).max(MAX_TEXT),
+  color,
+  bold: z.boolean(),
+  italic: z.boolean(),
+  underline: z.boolean(),
+  strike: z.boolean(),
+  align: z.enum(ALIGNS),
+  /** Line spacing, and letter spacing. */
+  lead: z.enum(SPACINGS),
+  track: z.enum(SPACINGS),
 });
 
 export const noteItem = z.object({
@@ -45,8 +89,12 @@ export const noteItem = z.object({
   sticky: z.boolean(),
   x: num,
   y: num,
-  text: z.string().max(500),
+  text: z.string().max(MAX_NOTE),
   fill: color.optional(),
+  /** None: the look notes had before text styles. */
+  style: textStyle.optional(),
+  /** The box's width, when the teacher set one: the text wraps inside it. */
+  w: z.number().finite().min(40).max(1e5).optional(),
   ...transform,
 });
 
@@ -74,37 +122,59 @@ export const frame = z.object({
   h: z.number().finite().positive().max(1e5),
 });
 
-export const boardScene = z.object({
-  v: z.literal(1),
-  frames: z.array(frame).max(30),
-  items: z.array(boardItem).max(4000),
+const sceneShape = {
+  frames: z.array(frame).max(MAX_FRAMES),
+  items: z.array(boardItem).max(MAX_ITEMS),
+};
+
+/** A page's paper (see paper.ts); none is dotted white, the board's look before paper. */
+export const PATTERNS = ["blank", "dotted", "squared", "narrow", "wide"] as const;
+export const PAPER_COLORS = ["white", "yellow", "black"] as const;
+export const paper = z.object({ kind: z.enum(PATTERNS), color: z.enum(PAPER_COLORS) });
+
+/** One page of a board: its own endless plane with its own frames. No name: "Page N". */
+export const boardPage = z.object({
+  id: itemId,
+  name: z.string().trim().min(1).max(60).optional(),
+  paper: paper.optional(),
+  ...sceneShape,
 });
+
+/** A session's board: its pages, in the lesson's order, like a notebook (2026-12-07). */
+export const boardDoc = z
+  .object({ v: z.literal(2), pages: z.array(boardPage).min(1).max(MAX_PAGES) })
+  .refine((b) => new Set(b.pages.map((p) => p.id)).size === b.pages.length, "page ids repeat");
+
+/** A board as stored: one saved before pages existed opens as a single page. */
+export const storedBoard = z.union([
+  boardDoc,
+  z.object({ v: z.literal(1), ...sceneShape }).transform((s): BoardDoc => ({
+    v: 2,
+    pages: [{ id: "p1", frames: s.frames, items: s.items }],
+  })),
+]);
 
 export type Point = z.infer<typeof point>;
 export type BoardItem = z.infer<typeof boardItem>;
 export type Frame = z.infer<typeof frame>;
-export type Scene = z.infer<typeof boardScene>;
+export type Page = z.infer<typeof boardPage>;
+export type BoardDoc = z.infer<typeof boardDoc>;
+/** What one board view draws and edits: a page's frames and items. */
+export type Scene = Pick<Page, "frames" | "items" | "paper">;
+export type Paper = z.infer<typeof paper>;
 export type Shape = (typeof SHAPES)[number];
+export type ShapeItem = z.infer<typeof shapeItem>;
+export type ShapeFill = (typeof FILLS)[number];
+export type ShapeDash = (typeof DASHES)[number];
+export type TextStyle = z.infer<typeof textStyle>;
+export type NoteItem = z.infer<typeof noteItem>;
 
 /** The ink colours on the toolbar (Hoopo navy, danger red, teal, cinnamon), and the highlighter. */
 export const INKS = ["#1b2540", "#b42318", "#0e7c7f", "#e27a3f"] as const;
 export const HIGHLIGHTER = "#f2a541";
 export const NOTE_FILLS = ["#fdf3d8", "#e9f6f6", "#fff0e6"] as const;
+/** Pen widths on the toolbar, in screen pixels at the zoom the line is drawn. */
+export const PEN_WIDTHS = [2, 4, 8] as const;
 
-/**
- * "Lesson in 5 steps": warm-up, new words and grammar in a row, the two big practice frames
- * under them (room for book pages). Names come from the caller, in the teacher's language.
- */
-export function lessonFrames(names: [string, string, string, string, string]): Frame[] {
-  const small = { w: 1000, h: 640 };
-  const big = { w: 1560, h: 1000 };
-  return [
-    { name: names[0], x: 0, y: 0, ...small },
-    { name: names[1], x: 1120, y: 0, ...small },
-    { name: names[2], x: 2240, y: 0, ...small },
-    { name: names[3], x: 0, y: 760, ...big },
-    { name: names[4], x: 1680, y: 760, ...big },
-  ];
-}
-
-export const emptyScene = (frames: Frame[] = []): Scene => ({ v: 1, frames, items: [] });
+export const newPage = (id: string, name?: string): Page => ({ id, name, frames: [], items: [] });
+export const emptyBoard = (pageId: string): BoardDoc => ({ v: 2, pages: [newPage(pageId)] });

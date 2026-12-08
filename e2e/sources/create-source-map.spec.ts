@@ -8,7 +8,7 @@ const fill = (s: string, values: Record<string, string>) =>
 
 test.describe("Sources", () => {
   test("create-source-map", async ({ page, seedTeaching }) => {
-    // 1. Log in as Mona, open the sources page, press "New source"
+    // 1. Log in as Mona, open the sources page, press "New map"
     await seedTeaching();
     await login(page, ADMIN.local, PASSWORD);
     await expect(page).toHaveURL(/\/en\/admin$/);

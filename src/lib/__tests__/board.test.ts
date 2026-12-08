@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   bbox,
+  dashOf,
   eraseAt,
+  headOf,
+  isClosed,
+  pathOf,
   placed,
   fitBox,
   freeSpot,
@@ -9,12 +13,19 @@ import {
   inLasso,
   inPolygon,
   moveBy,
+  onFrame,
+  splitStroke,
+  strokePath,
   transformAbout,
   visibleBox,
   withAttached,
+  restack,
   zoomAt,
 } from "../board/geometry";
 import { applyChange, changeOf, isEmpty, revertChange } from "../board/history";
+import { paperStyle, shownInk } from "../board/paper";
+import { pdfFromJpegs } from "../board/pdf";
+import { DEFAULT_TEXT, noteHeight, noteWidth, styleOf } from "../board/text";
 import {
   applyOps,
   boardMessage,
@@ -23,8 +34,25 @@ import {
   parseMessage,
   viewBox,
 } from "../board/live";
-import { boardScene, emptyScene, learnerItem, lessonFrames, type BoardItem } from "../board/scene";
+import {
+  boardDoc,
+  emptyBoard,
+  MAX_PAGES,
+  newPage,
+  storedBoard,
+  learnerItem,
+  noteItem,
+  MAX_POINTS,
+  SHAPES,
+  shapeItem,
+  type BoardItem,
+  type Frame,
+} from "../board/scene";
 
+const frames: Frame[] = [
+  { name: "a", x: 0, y: 0, w: 1000, h: 640 },
+  { name: "b", x: 1680, y: 760, w: 1560, h: 1000 },
+];
 const near = (a: number, b: number) => expect(a).toBeCloseTo(b, 6);
 const image: BoardItem = {
   id: "p",
@@ -88,8 +116,18 @@ describe("board geometry", () => {
     expect(withAttached([image, onPage], ["on"])).toEqual(["on"]);
   });
 
+  it("finds what sits on a frame by its centre", () => {
+    const on = line("on", [100, 100], [200, 200]);
+    const half = line("half", [700, 100], [1100, 100]);
+    expect(onFrame([image, on, half, line("off", [1100, 0], [1200, 0])], frames[0])).toEqual([
+      image,
+      on,
+      half,
+    ]);
+  });
+
   it("puts new things right of everything", () => {
-    const spot = freeSpot([image], lessonFrames(["a", "b", "c", "d", "e"]), 640, 820, 500);
+    const spot = freeSpot([image], frames, 640, 820, 500);
     expect(spot).toEqual({ x: 3240 + 160, y: 90, w: 640, h: 820 });
   });
 
@@ -108,24 +146,72 @@ describe("board geometry", () => {
   });
 });
 
-describe("board scene", () => {
-  it("accepts the lesson template and real items", () => {
-    const scene = { ...emptyScene(lessonFrames(["1", "2", "3", "4", "5"])), items: [image] };
-    expect(boardScene.safeParse(scene).success).toBe(true);
+describe("pen lines", () => {
+  const stroke = (n: number) => ({
+    id: "s",
+    kind: "stroke" as const,
+    pts: Array.from({ length: n }, (_, k): [number, number] => [k, k % 7]),
+    color: "#1b2540",
+    size: 4,
+    op: 1,
+  });
+
+  it("splits a line too long for one board line into pieces that join up and all save", () => {
+    let n = 0;
+    const pieces = splitStroke(stroke(2 * MAX_POINTS + 10), () => `p${++n}`);
+    expect(pieces.map((p) => p.pts.length)).toEqual([MAX_POINTS, MAX_POINTS, 12]);
+    expect(pieces.map((p) => p.id)).toEqual(["s", "p1", "p2"]);
+    expect(pieces[1].pts[0]).toEqual(pieces[0].pts.at(-1));
+    expect(boardDoc.safeParse({ v: 2, pages: [{ ...newPage("p"), items: pieces }] }).success).toBe(
+      true,
+    );
+  });
+
+  it("keeps a line that fits as it is", () => {
+    const s = stroke(10);
+    expect(splitStroke(s, () => "x")).toEqual([s]);
+  });
+
+  it("draws a dot for one point and curves through the midpoints of more", () => {
+    expect(strokePath([[1, 2]])).toBe("M1.0 2.0 L 1.0 2.0");
+    expect(
+      strokePath([
+        [0, 0],
+        [10, 0],
+        [10, 10],
+      ]),
+    ).toBe("M0.0 0.0 Q 10.0 0.0 10.0 5.0 L 10.0 10.0");
+  });
+});
+
+describe("board pages", () => {
+  const doc = (...pages: object[]) => ({ v: 2, pages });
+
+  it("accepts named and unnamed pages with frames and real items", () => {
+    const page = { ...newPage("p1", "Warm-up"), frames, items: [image] };
+    expect(boardDoc.safeParse(doc(page, newPage("p2"))).success).toBe(true);
+  });
+
+  it("opens a board saved before pages as one page", () => {
+    expect(storedBoard.parse({ v: 1, frames, items: [image] })).toEqual({
+      v: 2,
+      pages: [{ id: "p1", frames, items: [image] }],
+    });
   });
 
   it("refuses broken or oversized content", () => {
-    expect(boardScene.safeParse({ v: 1, frames: [], items: [{ ...image, w: -1 }] }).success).toBe(
-      false,
-    );
+    const page = newPage("p");
+    expect(boardDoc.safeParse(doc({ ...page, items: [{ ...image, w: -1 }] })).success).toBe(false);
     expect(
-      boardScene.safeParse({
-        v: 1,
-        frames: [],
-        items: [{ ...line("x", [0, 0], [1, 1]), color: "red" }],
-      }).success,
+      boardDoc.safeParse(doc({ ...page, items: [{ ...line("x", [0, 0], [1, 1]), color: "red" }] }))
+        .success,
     ).toBe(false);
-    expect(boardScene.safeParse({ v: 2, frames: [], items: [] }).success).toBe(false);
+    expect(boardDoc.safeParse(doc()).success).toBe(false);
+    expect(boardDoc.safeParse(doc(page, page)).success).toBe(false);
+    expect(boardDoc.safeParse(doc({ ...page, name: " " })).success).toBe(false);
+    const many = Array.from({ length: MAX_PAGES + 1 }, (_, k) => newPage(`p${k}`));
+    expect(boardDoc.safeParse(doc(...many)).success).toBe(false);
+    expect(boardDoc.safeParse(emptyBoard("p")).success).toBe(true);
   });
 
   it("lets learners add ink and notes but not pictures", () => {
@@ -136,15 +222,22 @@ describe("board scene", () => {
 
 describe("board messages", () => {
   it("reads the teacher's board, a hello and a learner's line", () => {
-    const scene = { t: "scene", seq: 0, scene: emptyScene() };
+    const scene = { t: "scene", seq: 0, page: newPage("p1", "Page 1") };
     expect(parseMessage(boardMessage, JSON.stringify(scene))).toEqual(scene);
-    const ops = { t: "ops", seq: 3, put: [line("x", [0, 0], [1, 1])], del: ["y"] };
+    const ops = { t: "ops", seq: 3, page: "p1", put: [line("x", [0, 0], [1, 1])], del: ["y"] };
     expect(parseMessage(boardMessage, JSON.stringify(ops))).toEqual(ops);
-    expect(parseMessage(boardMessage, '{"t":"del","id":"x"}')).toEqual({ t: "del", id: "x" });
+    expect(parseMessage(boardMessage, '{"t":"del","page":"p1","id":"x"}')).toEqual({
+      t: "del",
+      page: "p1",
+      id: "x",
+    });
     expect(parseMessage(boardMessage, '{"t":"hello"}')).toEqual({ t: "hello" });
     expect(
-      parseMessage(boardMessage, JSON.stringify({ t: "add", item: line("x", [0, 0], [1, 1]) })),
-    ).toMatchObject({ t: "add" });
+      parseMessage(
+        boardMessage,
+        JSON.stringify({ t: "add", page: "p1", item: line("x", [0, 0], [1, 1]) }),
+      ),
+    ).toMatchObject({ t: "add", page: "p1" });
   });
 
   it("reads the teacher's laser dot, and drops a broken one", () => {
@@ -159,10 +252,14 @@ describe("board messages", () => {
 
   it("drops anything else", () => {
     expect(parseMessage(boardMessage, "not json")).toBeNull();
-    expect(parseMessage(boardMessage, JSON.stringify({ t: "add", item: image }))).toBeNull();
     expect(
-      parseMessage(boardMessage, '{"t":"scene","scene":{"v":1,"frames":[],"items":[]}}'),
+      parseMessage(boardMessage, JSON.stringify({ t: "add", page: "p1", item: image })),
     ).toBeNull();
+    expect(
+      parseMessage(boardMessage, '{"t":"scene","seq":0,"scene":{"v":1,"frames":[],"items":[]}}'),
+    ).toBeNull();
+    // Learners' additions say which page they are for.
+    expect(parseMessage(boardMessage, '{"t":"del","id":"x"}')).toBeNull();
     expect(parseMessage(boardMessage, '{"t":"del","id":"a b"}')).toBeNull();
     expect(parseMessage(viewBox, '{"x":0,"y":0,"w":0,"h":10}')).toBeNull();
     expect(parseMessage(viewBox, '{"x":0,"y":0,"w":5,"h":10}')).toEqual({
@@ -171,6 +268,64 @@ describe("board messages", () => {
       w: 5,
       h: 10,
     });
+  });
+});
+
+describe("layers", () => {
+  const ids = (items: { id: string }[]) => items.map((i) => i.id);
+  const a = line("a", [0, 0], [10, 10]),
+    far = line("far", [500, 500], [510, 510]),
+    b = line("b", [0, 10], [10, 0]),
+    c = line("c", [5, 0], [5, 10]),
+    pic = { ...image, id: "pic", x: 0, y: 0, w: 20, h: 20 };
+
+  it("steps past the next thing it overlaps, not something elsewhere", () => {
+    expect(ids(restack([a, far, b, c], ["a"], "forward"))).toEqual(["far", "b", "a", "c"]);
+    expect(ids(restack([a, far, b, c], ["c"], "backward"))).toEqual(["a", "far", "c", "b"]);
+    expect(ids(restack([a, far], ["a"], "forward"))).toEqual(["a", "far"]);
+  });
+
+  it("moves a group together, in its own order", () => {
+    expect(ids(restack([a, b, c], ["a", "b"], "forward"))).toEqual(["c", "a", "b"]);
+  });
+
+  it("brings to the front or sends to the back", () => {
+    expect(ids(restack([a, b, c], ["a"], "front"))).toEqual(["b", "c", "a"]);
+    expect(ids(restack([a, b, c], ["b", "c"], "back"))).toEqual(["b", "c", "a"]);
+  });
+
+  it("lets a picture go over ink, and ink under a picture", () => {
+    expect(ids(restack([pic, a], ["pic"], "forward"))).toEqual(["a", "pic"]);
+    expect(ids(restack([pic, a], ["a"], "backward"))).toEqual(["a", "pic"]);
+  });
+});
+
+describe("page paper", () => {
+  it("saves a page's paper, and only the known kinds and colours", () => {
+    const page = (paper: object) => ({ v: 2, pages: [{ ...newPage("p"), paper }] });
+    expect(boardDoc.safeParse(page({ kind: "narrow", color: "yellow" })).success).toBe(true);
+    expect(boardDoc.safeParse(page({ kind: "lined", color: "yellow" })).success).toBe(false);
+    expect(boardDoc.safeParse(page({ kind: "dotted", color: "pink" })).success).toBe(false);
+  });
+
+  it("draws the pattern with the board's zoom, and fades it when it gets too fine", () => {
+    const ruled = paperStyle({ kind: "wide", color: "white" }, 0.5, 10, 20);
+    expect(ruled.backgroundSize).toBe("100% 40px");
+    expect(ruled.backgroundPosition).toBe("10px 20px");
+    expect(paperStyle({ kind: "dotted", color: "white" }, 0.2).backgroundImage).toBeUndefined();
+    // Lines haze sooner than dots: at the usual zoom the dots stay, ruling far out goes.
+    expect(paperStyle({ kind: "dotted", color: "white" }, 0.25).backgroundImage).toBeDefined();
+    expect(paperStyle({ kind: "wide", color: "white" }, 0.1).backgroundImage).toBeUndefined();
+    expect(paperStyle({ kind: "wide", color: "white" }, 0.15).backgroundImage).toBeDefined();
+    expect(paperStyle({ kind: "blank", color: "black" }, 1)).toEqual({
+      backgroundColor: "#1c1d22",
+    });
+  });
+
+  it("shows navy ink white on black paper, and every other colour as it is", () => {
+    expect(shownInk("#1b2540", { kind: "blank", color: "black" })).toBe("#ffffff");
+    expect(shownInk("#1b2540", { kind: "blank", color: "yellow" })).toBe("#1b2540");
+    expect(shownInk("#b42318", { kind: "blank", color: "black" })).toBe("#b42318");
   });
 });
 
@@ -212,7 +367,6 @@ describe("undo and redo", () => {
   });
 
   it("takes back a frame move together with what moved on it", () => {
-    const frames = lessonFrames(["a", "b", "c", "d", "e"]);
     const moved = frames.map((f, k) => (k === 0 ? { ...f, x: f.x + 50 } : f));
     const change = {
       ...changeOf([a], [moveBy(a, 50, 0)]),
@@ -229,6 +383,13 @@ describe("undo and redo", () => {
   it("puts a deleted item back where it was", () => {
     const change = changeOf([a, b, mine], [a, mine]);
     expect(revertChange([a, mine], change).map((i) => i.id)).toEqual(["a", "b", "m"]);
+  });
+
+  it("takes back bringing forward, keeping a learner's ink added since", () => {
+    const change = changeOf([a, b], restack([a, b], ["a"], "forward"));
+    expect(isEmpty(change)).toBe(false);
+    expect(revertChange([b, a, mine], change)).toEqual([a, b, mine]);
+    expect(applyChange([a, b, mine], change)).toEqual([b, a, mine]);
   });
 });
 
@@ -324,5 +485,131 @@ describe("the eraser", () => {
     const want = placed(s, [100, 60]);
     near(end[0], want[0]);
     near(end[1], want[1]);
+  });
+});
+
+describe("board PDF", () => {
+  it("puts one picture on each page, with a cross-reference table that finds every object", () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0x00, 0xff, 0xd9]);
+    const bytes = pdfFromJpegs([
+      { jpeg, w: 400, h: 300 },
+      { jpeg, w: 100, h: 200 },
+    ]);
+    const text = new TextDecoder("latin1").decode(bytes);
+    expect(text.startsWith("%PDF-1.4")).toBe(true);
+    expect(text.endsWith("%%EOF\n")).toBe(true);
+    expect(text).toContain("/Count 2");
+    expect(text).toContain("/MediaBox [0 0 842 631.5]");
+    expect(text).toContain("/MediaBox [0 0 842 1684]");
+    const xref = Number(/startxref\n(\d+)/.exec(text)![1]);
+    expect(text.slice(xref, xref + 4)).toBe("xref");
+    const rows = text.slice(xref).split("\n").slice(3, 11);
+    rows.forEach((row, k) => {
+      const at = Number(row.slice(0, 10));
+      expect(text.slice(at, at + `${k + 1} 0 obj`.length)).toBe(`${k + 1} 0 obj`);
+    });
+  });
+});
+
+describe("text styles", () => {
+  const plain = { id: "t", kind: "note" as const, sticky: false, x: 0, y: 0, text: "Hello" };
+  const styled = { ...plain, style: DEFAULT_TEXT };
+
+  it("keeps the old look of a note made before styles", () => {
+    expect(noteWidth(plain)).toBe(120);
+    expect(noteHeight(plain)).toBe(48);
+    expect(noteHeight({ ...plain, sticky: true })).toBe(200);
+    expect(styleOf(plain)).toEqual(DEFAULT_TEXT);
+  });
+
+  it("grows a styled box with its longest line, one line height per line", () => {
+    const two = { ...styled, text: "Hi\nHello there" };
+    expect(noteWidth(two)).toBeGreaterThan(noteWidth({ ...styled, text: "Hello" }));
+    expect(noteHeight(two)).toBeCloseTo(2 * 34 * 1.4);
+  });
+
+  it("wraps inside a set width", () => {
+    const long = { ...styled, text: "word ".repeat(40).trim(), w: 300 };
+    expect(noteWidth(long)).toBe(300);
+    expect(noteHeight(long)).toBeGreaterThan(3 * 34 * 1.4);
+  });
+
+  it("accepts a style and refuses a size out of range", () => {
+    expect(noteItem.safeParse(styled).success).toBe(true);
+    expect(noteItem.safeParse({ ...styled, style: { ...DEFAULT_TEXT, size: 200 } }).success).toBe(
+      false,
+    );
+    expect(
+      noteItem.safeParse({ ...styled, style: { ...DEFAULT_TEXT, font: "comic" } }).success,
+    ).toBe(false);
+  });
+});
+
+describe("shapes", () => {
+  const shape = (kind: (typeof SHAPES)[number], extra = {}) =>
+    ({
+      id: kind,
+      kind: "shape",
+      shape: kind,
+      a: [0, 0],
+      b: [100, 60],
+      color: "#1b2540",
+      size: 4,
+      ...extra,
+    }) as Extract<BoardItem, { kind: "shape" }>;
+
+  it("every shape is a path, and its line can be erased and picked", () => {
+    for (const k of SHAPES) {
+      const s = shape(k);
+      expect(pathOf(s)).toMatch(/^M/);
+      // The top-left corner area is on the line of the boxes, never of the star or the diamond.
+      expect(inkNear(s, [0, 0], 3)).toBe(
+        k === "rect" || k === "line" || k === "arrow" || k === "arrows" || k === "bubble",
+      );
+      expect(
+        inLasso(s, [
+          [-10, -10],
+          [110, -10],
+          [110, 70],
+          [-10, 70],
+        ]),
+      ).toBe(true);
+    }
+  });
+
+  it("closes the shapes that have an inside", () => {
+    expect(SHAPES.filter(isClosed)).toEqual([
+      "rect",
+      "round",
+      "ellipse",
+      "triangle",
+      "diamond",
+      "star",
+      "bubble",
+    ]);
+    expect(pathOf(shape("star"))).toMatch(/Z$/);
+  });
+
+  it("draws an arrow's heads apart, one for an arrow and two for a double arrow", () => {
+    expect(headOf(shape("line"))).toBe("");
+    expect(headOf(shape("arrow")).match(/M/g)).toHaveLength(1);
+    expect(headOf(shape("arrows")).match(/M/g)).toHaveLength(2);
+    expect(pathOf(shape("arrow"))).not.toContain(headOf(shape("arrow")));
+  });
+
+  it("dashes grow with the line's width; solid has none", () => {
+    expect(dashOf(shape("rect"))).toBeNull();
+    expect(dashOf(shape("rect", { dash: "solid" }))).toBeNull();
+    expect(dashOf(shape("rect", { dash: "dashed" }))).toEqual([12, 10]);
+    expect(dashOf(shape("rect", { dash: "dotted" }))?.[0]).toBe(0);
+  });
+
+  it("keeps shapes saved before fills and dashes, and refuses unknown looks", () => {
+    expect(shapeItem.safeParse(shape("rect")).success).toBe(true);
+    expect(shapeItem.safeParse(shape("star", { fill: "light", dash: "dotted" })).success).toBe(
+      true,
+    );
+    expect(shapeItem.safeParse(shape("rect", { fill: "striped" })).success).toBe(false);
+    expect(learnerItem.safeParse(shape("bubble", { fill: "solid" })).success).toBe(true);
   });
 });

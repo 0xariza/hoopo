@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { boardScene } from "@/lib/board/scene";
+import { boardDoc } from "@/lib/board/scene";
 import { requireTeacher } from "../auth/current";
 import {
   checkUploads,
@@ -19,11 +19,11 @@ export type UploadResult = { ok: true; fileId: string } | { ok: false; error: Bo
 
 const sessionId = z.uuid();
 
-/** Saves the whole board of one of the teacher's sessions (the prepare page and the live room). */
-export async function saveBoardAction(id: string, scene: unknown): Promise<SaveResult> {
+/** Saves the whole board, every page, of one of the teacher's sessions (prepare page, live room). */
+export async function saveBoardAction(id: string, doc: unknown): Promise<SaveResult> {
   const { teacherId } = await requireTeacher();
   const session = sessionId.safeParse(id);
-  const parsed = boardScene.safeParse(scene);
+  const parsed = boardDoc.safeParse(doc);
   if (!session.success) return { ok: false, error: "notFound" };
   if (!parsed.success) return { ok: false, error: "invalid" };
   return (await saveBoard(teacherId, session.data, parsed.data))

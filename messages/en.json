@@ -104,7 +104,8 @@
       "schedule": "Weekly schedule",
       "myPage": "My page",
       "homework": "Homework",
-      "finance": "Finance"
+      "finance": "Finance",
+      "plans": "Lesson plans"
     },
     "home": {
       "greeting": {
@@ -1066,37 +1067,37 @@
     },
     "sources": {
       "title": "Roadmap",
-      "lead": "The books you teach from. Each source has a map: its stations and their skills.",
-      "add": "New source",
-      "empty": "No sources yet. Start with “New source”.",
+      "lead": "The path you draw to take learners to the next level, from your own experience and judgment.",
+      "add": "New map",
+      "empty": "No maps yet. Start with “New map”.",
       "stations": "{count} stations",
       "state": {
         "complete": "Complete",
         "partial": "{done} of {total} complete"
       },
       "form": {
-        "newTitle": "New source",
-        "lead": "Each chapter becomes an empty station. Then you fill each one in.",
-        "title": "Source name",
-        "titlePlaceholder": "e.g. Sample Book 2",
+        "newTitle": "New map",
+        "lead": "Name the map and its starting level. Then you build the stations and draw the path to the next level.",
+        "title": "Map name",
+        "titlePlaceholder": "e.g. Adult A1 path",
         "chapters": "Chapters",
-        "plannedSessions": "Suggested sessions",
+        "plannedSessions": "Sessions",
         "less": "One less",
         "more": "One more",
-        "preview": "{stations} stations, about {sessions} sessions for the whole source. “Next level” is always added at the end.",
+        "preview": "{stations} stations, about {sessions} sessions for the whole map. “Next level” is always added at the end.",
         "create": "Create stations",
         "creating": "Creating…"
       },
       "map": {
-        "title": "Source map",
-        "subtitle": "Source map, level {level}, {count} stations",
+        "title": "Map",
+        "subtitle": "Level {level}, {count} stations",
         "done": "{done} of {total} complete",
         "whatTitle": "What is a station?",
-        "whatBody": "A complete chunk of the source after which the learner can do something new and real.",
-        "ruleSize": "Size: usually one chapter. Merge two short ones, split a long one.",
-        "ruleSkills": "Skills: sentences you can check at the end.",
-        "ruleSessions": "Time: 1–4 sessions; each class sets its own number.",
-        "ruleEnd": "End: a station check in its last session.",
+        "whatBody": "A stretch of the path you define: the point where, in your view, the learner has reached something new.",
+        "ruleSize": "Size: your call; one chapter, several, or part of one.",
+        "ruleSkills": "Skills: what you want the learner to be able to do by the end of this station.",
+        "ruleSessions": "Time: as many sessions as you think it needs; each class can change it.",
+        "ruleEnd": "End: in the station's last session, you judge whether the learner got there.",
         "stations": "Stations",
         "untitled": "Untitled",
         "stationMeta": "{skills} skills, {sessions} sessions",
@@ -1113,7 +1114,7 @@
         "title": "Station name",
         "titlePlaceholder": "e.g. I can talk about my past",
         "titleHint": "A real task, not a lesson name: “I can talk about my past”, not “Past simple”.",
-        "sourceUnit": "From the source",
+        "sourceUnit": "Chapter or part",
         "sourceUnitPlaceholder": "e.g. Chapter 3",
         "skills": "Skills",
         "skillsDone": "{count} skills, complete",
@@ -1132,10 +1133,20 @@
         "title": "Write a name (up to 120 characters).",
         "level": "Pick a level.",
         "chapters": "Between 1 and 30 chapters.",
-        "plannedSessions": "Between 1 and 4 sessions.",
+        "plannedSessions": "Between 1 and 99 sessions.",
         "sourceUnit": "Up to 60 characters.",
         "skills": "At most 4 skills, each up to 160 characters.",
         "notFound": "This station wasn’t found."
+      },
+      "card": {
+        "meta": "{stations} stations · {skills} skills · about {sessions} sessions",
+        "journey": "From {from} to {to}",
+        "from": "From",
+        "to": "to",
+        "progress": "{done} of {total} stations filled in",
+        "classes": "{count, plural, =0 {Not in a class yet} one {In # class} other {In # classes}}",
+        "open": "View map",
+        "finish": "Keep drawing"
       }
     },
     "paths": {
@@ -1145,21 +1156,21 @@
       "targetNote": "The target is always the next level.",
       "none": "No path for now",
       "noneHint": "Add it later from the class page",
-      "withSource": "From my sources",
+      "withSource": "From my maps",
       "withSourceHint": "A book with a map",
       "noneBody": "A class works without a path; learners just don’t see a map or station skills. Add one any time from the class page.",
-      "source": "Source",
-      "noSources": "You have no source for {level} yet.",
-      "addSource": "Add a source and stations",
-      "newSourceName": "Source name",
-      "newSourcePlaceholder": "e.g. Family and Friends 1",
+      "source": "Map",
+      "noSources": "You have no map for {level} yet.",
+      "addSource": "Add a map and stations",
+      "newSourceName": "Map name",
+      "newSourcePlaceholder": "e.g. Adult A1 path",
       "sourceReady": "{count} stations, map complete",
       "sourceIncomplete": "Map incomplete",
       "complete": "Complete it",
-      "sourcesHint": "Make a new source on <link>Roadmap</link>.",
+      "sourcesHint": "Draw a new map on <link>Roadmap</link>.",
       "stations": "This class’s stations",
       "summary": "{stations} stations, {sessions} sessions",
-      "stationsHint": "Untick stations this class doesn’t need and change sessions for this class. The source map stays as it is.",
+      "stationsHint": "Untick stations this class doesn’t need and change sessions for this class. The map itself stays as it is.",
       "lockedHint": "Stations with held sessions are locked. Set the rest as on day one; upcoming sessions move on their own.",
       "locked": "Locked: has held sessions",
       "take": "“{name}” in this class",
@@ -1203,16 +1214,16 @@
         "cardEmpty": "This class has no path yet. It works without one, but learners have no map or station checks.",
         "add": "Add a path",
         "edit": "Edit path",
-        "from": "Source: {title}",
+        "from": "Map: {title}",
         "held": "{n} held"
       },
       "errors": {
         "notFound": "This class wasn’t found.",
-        "source": "This source wasn’t found.",
-        "level": "The source’s level isn’t the class’s level.",
-        "incomplete": "This source’s map isn’t complete.",
-        "stations": "The stations don’t match the source map; reload the page.",
-        "sourceLocked": "The source can’t change after the first held session.",
+        "source": "This map wasn’t found.",
+        "level": "The map’s level isn’t the class’s level.",
+        "incomplete": "This map isn’t complete yet.",
+        "stations": "The stations don’t match the map; reload the page.",
+        "sourceLocked": "The map can’t change after the first held session.",
         "locked": "Stations with held sessions must stay where they are.",
         "path": "The path isn’t valid.",
         "planned": "Each station needs at least 1 session.",
@@ -1384,7 +1395,9 @@
       "nav": {
         "invoices": "Invoices",
         "receipts": "Receipts",
-        "settings": "Payment settings"
+        "settings": "Payment settings",
+        "label": "Finance sections",
+        "overview": "Overview"
       },
       "banner": {
         "drafts": "{count, plural, one {# invoice is} other {# invoices are}} ready to review",
@@ -1399,13 +1412,18 @@
         "openCount": "{count, plural, one {# issued invoice} other {# issued invoices}}",
         "overdue": "Overdue",
         "overdueCount": "{count, plural, one {# learner} other {# learners}} past the deadline",
-        "credit": "Learners' credit"
+        "credit": "Learners' credit",
+        "vsLast": "{change} vs {month}",
+        "noLast": "Nothing came in during {month}"
       },
       "overdue": {
         "title": "Overdue",
         "since": "Due {date}",
         "remind": "Remind",
-        "note": "The reminder goes out by SMS, once a day."
+        "note": "The reminder goes out by SMS, once a day.",
+        "late": "{count, plural, one {# day late} other {# days late}}",
+        "remindName": "Send {name} an SMS reminder",
+        "all": "All overdue"
       },
       "income": {
         "title": "Income",
@@ -1415,7 +1433,8 @@
           "learner": "Learner"
         },
         "received": "Received in {month}",
-        "open": "Owed"
+        "open": "Owed",
+        "lead": "Last 6 months"
       },
       "payments": {
         "title": "Recent payments",
@@ -1424,7 +1443,8 @@
         "learner": "Learner",
         "method": "Method",
         "amount": "Amount",
-        "receipt": "receipt"
+        "receipt": "receipt",
+        "class": "Class"
       },
       "state": {
         "draft": "Draft",
@@ -1473,7 +1493,16 @@
         "selected": "{count, plural, one {# invoice} other {# invoices}}, {total} in all",
         "issueHint": "Issuing shows the invoice in the learner's panel and sends an SMS.",
         "issue": "Issue and send SMS",
-        "issuing": "Issuing…"
+        "issuing": "Issuing…",
+        "search": "Search learner or class",
+        "cols": {
+          "learner": "Learner",
+          "for": "For",
+          "due": "Due",
+          "status": "Status",
+          "amount": "Amount",
+          "open": "Open invoice"
+        }
       },
       "detail": {
         "title": "Invoice",
@@ -2765,9 +2794,67 @@
       "add": "Add a book page or picture",
       "image": "Photo or image…",
       "pdf": "Pages from a PDF…",
-      "laser": "Laser pointer (K)"
+      "laser": "Laser pointer (K)",
+      "pens": "Pen and highlighter",
+      "arrows": "Double arrow",
+      "round": "Rounded rectangle",
+      "triangle": "Triangle",
+      "diamond": "Diamond",
+      "star": "Star",
+      "bubble": "Speech bubble"
     },
     "ink": "{color} ink",
+    "inkColor": "Colour",
+    "customColor": "Any colour",
+    "inkWidth": "Thickness",
+    "toolOptions": "tap again for colour and size",
+    "toolMore": "tap again for more tools",
+    "textOptions": "tap again for font and style",
+    "text": {
+      "title": "Text style",
+      "fonts": {
+        "sans": "Simple",
+        "serif": "Formal",
+        "display": "Title",
+        "hand": "Handwriting"
+      },
+      "samples": {
+        "sans": "Aa Simple, easy to read",
+        "serif": "Aa Formal text",
+        "display": "Aa Big title",
+        "hand": "Aa Handwriting"
+      },
+      "fontHint": "Persian and English each use a matching face.",
+      "size": "Size",
+      "smaller": "Smaller",
+      "bigger": "Bigger",
+      "color": "Text colour",
+      "bold": "Bold",
+      "italic": "Italic",
+      "underline": "Underline",
+      "strike": "Strikethrough",
+      "align": {
+        "start": "Align to the start",
+        "center": "Centre",
+        "end": "Align to the end"
+      },
+      "spacing": "Spacing",
+      "lead": {
+        "title": "Line spacing",
+        "tight": "Tight",
+        "normal": "Normal",
+        "wide": "Wide"
+      },
+      "track": {
+        "title": "Letter spacing",
+        "tight": "Tight",
+        "normal": "Normal",
+        "wide": "Wide"
+      },
+      "noteColor": "Note colour",
+      "noteColorN": "Note colour {n}",
+      "width": "Drag to set the width"
+    },
     "colors": {
       "navy": "Navy",
       "red": "Red",
@@ -2780,7 +2867,7 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "fit": "Fit all",
-    "plan": "Lesson plan",
+    "plan": "Frames",
     "addFrame": "Add frame",
     "frameN": "Frame {n}",
     "now": "Now",
@@ -2793,13 +2880,6 @@
     "newText": "Type here",
     "note": "Note",
     "picture": "Page added by the teacher",
-    "lesson": {
-      "warmup": "Warm-up",
-      "words": "New words",
-      "grammar": "Grammar",
-      "practice": "Practice",
-      "homework": "Homework"
-    },
     "pdf": {
       "title": "Add pages from {name}",
       "body": "Pick the pages for this lesson. They land side by side, ready to write on.",
@@ -2818,16 +2898,13 @@
       "file_size": "That picture is too big (15 MB at most).",
       "file_count": "Add one picture at a time.",
       "failed": "Something couldn't be added. Try again.",
-      "pdf": "This PDF couldn't be opened."
+      "pdf": "This PDF couldn't be opened.",
+      "full": "The board is full. Remove something to add more.",
+      "export": "The file couldn't be made. Try again."
     },
     "prepare": {
       "title": "Lesson board",
       "back": "Back to the class",
-      "startTitle": "Start the board for this session",
-      "lesson": "Lesson in 5 steps",
-      "lessonHint": "Warm-up, words, grammar, practice, homework",
-      "blank": "Blank board",
-      "blankHint": "Just the endless board",
       "saving": "Saving…",
       "saved": "Saved",
       "saveFailed": "Not saved. Check your connection."
@@ -2854,6 +2931,153 @@
     "rename": "Rename",
     "frameName": "Frame name",
     "frameHint": "Drag to move the frame · double-click to rename",
-    "frameResize": "Drag to resize the frame"
+    "frameResize": "Drag to resize the frame",
+    "widths": {
+      "thin": "Thin pen",
+      "medium": "Medium pen",
+      "thick": "Thick pen"
+    },
+    "export": "Download the board",
+    "frameEarlier": "Move earlier in the plan",
+    "frameLater": "Move later in the plan",
+    "deleteFrame": "Delete frame",
+    "cut": "Cut",
+    "paste": "Paste",
+    "exportPng": "Picture (PNG)",
+    "exportPdf": "PDF · every page, a page per frame",
+    "exporting": "Preparing the file…",
+    "pages": {
+      "title": "Pages",
+      "hide": "Hide pages",
+      "pageN": "Page {n}",
+      "add": "Add page",
+      "options": "Page options",
+      "rename": "Rename",
+      "up": "Move up",
+      "down": "Move down",
+      "delete": "Delete page",
+      "deleteAsk": "Delete “{name}” and everything on it?",
+      "deleteYes": "Delete",
+      "cancel": "Cancel",
+      "deleted": "Page deleted",
+      "undo": "Undo",
+      "hint": "Double-click a page to rename it.",
+      "name": "Page name",
+      "fromPlan": "Pages from a lesson plan"
+    },
+    "forward": "Bring forward (Ctrl ])",
+    "backward": "Send backward (Ctrl [)",
+    "paper": {
+      "title": "Paper",
+      "color": "Colour",
+      "hint": "For this page. A new page gets the same paper.",
+      "kinds": {
+        "blank": "Blank",
+        "dotted": "Dotted",
+        "squared": "Squared",
+        "narrow": "Ruled narrow",
+        "wide": "Ruled wide"
+      },
+      "colors": {
+        "white": "White",
+        "yellow": "Yellow",
+        "black": "Black"
+      }
+    },
+    "fill": {
+      "title": "Fill",
+      "none": "None",
+      "light": "Light",
+      "solid": "Solid"
+    },
+    "dash": {
+      "title": "Line",
+      "solid": "Solid",
+      "dashed": "Dashed",
+      "dotted": "Dotted"
+    },
+    "shapeStyle": "Shape style"
+  },
+  "Plans": {
+    "title": "Lesson plans",
+    "lead": "Your lesson notebooks and folders. Choose one for a session from that session's board.",
+    "path": "Folder path",
+    "new": "New",
+    "newTitle": "New in “{place}”",
+    "kind": {
+      "label": "What are you making?",
+      "folder": "Folder",
+      "folderHint": "To keep things tidy",
+      "plan": "Lesson plan (notebook)",
+      "planHint": "Pages to teach with"
+    },
+    "name": "Name",
+    "color": "Cover colour",
+    "colors": {
+      "teal": "Teal",
+      "aqua": "Aqua",
+      "cinnamon": "Cinnamon",
+      "sand": "Saffron",
+      "navy": "Navy",
+      "slate": "Grey",
+      "red": "Red",
+      "olive": "Olive"
+    },
+    "preview": "Preview",
+    "createPlan": "Create and open the board",
+    "createFolder": "Create folder",
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "folders": "Folders ({count})",
+    "plans": "Lesson plans ({count})",
+    "emptyTop": "Nothing here yet. Use “New” to make your first folder or lesson plan.",
+    "emptyHere": "This folder is empty.",
+    "emptyFolder": "Empty",
+    "folderCount": "{count, plural, one {# folder} other {# folders}}",
+    "planCount": "{count, plural, one {# lesson plan} other {# lesson plans}}",
+    "and": ", ",
+    "pages": "{count, plural, one {# page} other {# pages}}",
+    "uses": "{count, plural, one {used in # session} other {used in # sessions}}",
+    "unused": "not used yet",
+    "menu": "Options for “{name}”",
+    "open": "Open and edit",
+    "relabel": "Rename and recolour",
+    "copy": "Copy",
+    "copyOf": "{name} (copy)",
+    "move": "Move to folder…",
+    "moveTitle": "Move “{name}” to…",
+    "moveHere": "Move here",
+    "delete": "Delete",
+    "deletePlan": "Delete “{name}”?",
+    "deletePlanHint": "Sessions that copied this lesson plan keep their copies.",
+    "deleteFolder": "Delete the folder “{name}”?",
+    "editorTitle": "Lesson plan · {name}",
+    "session": {
+      "pickTitle": "Choose a lesson plan",
+      "blank": "Start with a blank board",
+      "pickHint": "A copy of the lesson plan comes onto this board. What you change here is for this session only; the lesson plan stays as it is.",
+      "use": "Use for this session",
+      "addPages": "Add the pages",
+      "hasBoard": "This session already has a board",
+      "replace": "Replace the board",
+      "append": "Add the pages at the end",
+      "fromPlan": "A copy of the lesson plan “{name}” · changes here are for this session only.",
+      "saveTo": "Save to lesson plan",
+      "update": "Update “{name}”",
+      "updateHint": "The lesson plan becomes this board. Sessions that copied it before keep their copies.",
+      "saveNew": "Save as a new lesson plan…",
+      "saveNewHint": "This board becomes a new lesson plan.",
+      "savedToPlan": "Saved to the lesson plan"
+    },
+    "errors": {
+      "notFound": "Not found. Reload the page and try again.",
+      "invalid": "Write a name (up to 60 characters).",
+      "notEmpty": "Empty this folder first, then delete it.",
+      "tooMany": "A board can't have more than {max} pages.",
+      "file_type": "Pictures only.",
+      "file_size": "This file is too big.",
+      "file_count": "Too many files."
+    }
   }
 }

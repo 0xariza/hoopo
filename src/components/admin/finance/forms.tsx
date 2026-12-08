@@ -65,13 +65,14 @@ export function IssueForm({
     <form action={action} className="space-y-4">
       <Errors state={state} />
       {children}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-hairline bg-white p-4">
+      <div className="sticky bottom-24 z-20 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-ocean p-3 ps-5 text-white shadow-[0_12px_40px_rgba(7,30,54,.25)] lg:bottom-4">
         <div>
-          <p className="font-bold text-ocean">{t("invoices.selected", { count, total })}</p>
-          <p className="text-sm">{t("invoices.issueHint")}</p>
+          <p className="font-bold">{t("invoices.selected", { count, total })}</p>
+          <p className="text-sm text-[#c9d0e2]">{t("invoices.issueHint")}</p>
         </div>
         <SubmitButton
           pendingLabel={t("invoices.issuing")}
+          variant="sand"
           className="w-full sm:w-auto"
           blocked={count === 0}
         >
