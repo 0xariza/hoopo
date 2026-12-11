@@ -56,7 +56,7 @@ start: ## Run the production build
 
 deploy: ## Back up the live database, build the app image, ship it to hoopo.ir (migrates)
 	@test -z "$$(git status --porcelain)" || { echo "Commit or stash your changes first."; exit 1; }
-	$(VPS) 'cd /opt/molingo && ./backup.sh'
+	$(VPS) 'cat > /opt/molingo/backup.sh && cd /opt/molingo && ./backup.sh' < infra/backup.sh
 	docker buildx build --platform linux/amd64 -t molingo/app:$(APP) --load .
 	infra/ship.sh $(APP)
 

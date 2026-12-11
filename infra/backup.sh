@@ -19,8 +19,9 @@ docker compose exec -T db pg_dump -U molingo -Fc molingo >"$BACKUP_DIR/daily/pg-
 docker compose exec -T app tar -czf - -C /data uploads >"$BACKUP_DIR/daily/uploads-$STAMP.tar.gz.part"
 for kind in pg-$STAMP.dump uploads-$STAMP.tar.gz; do
   mv "$BACKUP_DIR/daily/$kind.part" "$BACKUP_DIR/daily/$kind"
-  # Sunday's backup is also kept as the weekly one.
-  [ "$(date +%u)" = 7 ] && cp "$BACKUP_DIR/daily/$kind" "$BACKUP_DIR/weekly/$kind"
+  # Sunday's backup is also kept as the weekly one. (An `if`: a bare `[ … ] && cp` ends the loop
+  # with status 1 on other days, and set -e then fails the whole run after the backup is made.)
+  if [ "$(date +%u)" = 7 ]; then cp "$BACKUP_DIR/daily/$kind" "$BACKUP_DIR/weekly/$kind"; fi
 done
 
 prune() { ls -1t "$1"/pg-* 2>/dev/null | tail -n +$(($2 + 1)) | xargs -r rm -f --;
