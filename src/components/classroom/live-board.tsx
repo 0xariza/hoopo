@@ -294,7 +294,7 @@ export function useClassBoard(info: ClassroomInfo) {
 
   /**
    * The board. `bar` puts its top bar in the room's own (`to`), with the room's controls at its
-   * start (`lead`: the connection) and end (`trail`); `turned`: shown a quarter turn clockwise.
+   * start (`lead`: the connection) and end (`trail`).
    */
   const render = (bar?: BarSlots): ReactNode => {
     const shape = `size-full ${bar ? "" : "rounded-[20px]"}`;
@@ -309,7 +309,6 @@ export function useClassBoard(info: ClassroomInfo) {
             lead={bar?.lead}
             trail={bar?.trail}
             barTo={bar?.to}
-            turned={bar?.turned}
             access="all"
             onChange={apply}
             onFromPlan={() => planPicker.pick(true)}
@@ -358,14 +357,14 @@ export function useClassBoard(info: ClassroomInfo) {
           cue={cue}
           trail={bar?.trail}
           barTo={bar?.to}
-          turned={bar?.turned}
           lockNote={write ? undefined : t("live.lockedWhy", { name: teacherName })}
           lead={
             <>
               {bar?.lead}
               <p
                 dir="auto"
-                className="flex min-h-11 max-w-60 items-center gap-2 px-2 text-sm font-semibold"
+                // A phone has no room for the page's name or the pill; the unlocked tools say it already.
+                className="flex min-h-11 max-w-60 items-center gap-2 px-2 text-sm font-semibold @max-[40rem]:hidden"
               >
                 <Files aria-hidden size={18} className="shrink-0" />
                 <span className="truncate">{page.name}</span>
@@ -373,7 +372,7 @@ export function useClassBoard(info: ClassroomInfo) {
               {(follow || write) && (
                 <p
                   title={write ? t("live.youCanWrite") : t("live.following", { name: teacherName })}
-                  className="flex min-h-8 items-center gap-1.5 rounded-pill bg-teal-soft px-3 text-sm font-semibold whitespace-nowrap text-teal"
+                  className="flex min-h-8 items-center gap-1.5 rounded-pill bg-teal-soft px-3 text-sm font-semibold whitespace-nowrap text-teal @max-[40rem]:hidden"
                 >
                   {write ? <PencilLine aria-hidden size={14} /> : <Eye aria-hidden size={14} />}
                   {write ? t("live.youCanWrite") : t("live.with", { name: teacherName })}
@@ -413,7 +412,6 @@ export type BarSlots = {
   to?: HTMLElement | null;
   lead?: ReactNode;
   trail?: ReactNode;
-  turned?: boolean;
 };
 
 function Switch({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {

@@ -6,7 +6,14 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { SelectMenu } from "@/components/ui/select-menu";
 import type { Locale } from "@/i18n/routing";
 import { formatDate, formatNumber, localDigits, toLatinDigits } from "@/lib/format";
-import { formatClock, parseClock, weekdayOf, WEEKDAYS, type Weekday } from "@/lib/schedule";
+import {
+  formatClock,
+  parseClock,
+  typeClock,
+  weekdayOf,
+  WEEKDAYS,
+  type Weekday,
+} from "@/lib/schedule";
 
 const LENGTHS = [30, 45, 60, 75, 90, 120];
 
@@ -166,12 +173,16 @@ export function ScheduleFields({
                   id={`slot-time-${i}`}
                   inputMode="numeric"
                   dir="ltr"
-                  maxLength={5}
+                  maxLength={6}
                   placeholder={t("form.timePlaceholder")}
-                  value={slot.time}
+                  value={localDigits(slot.time, locale)}
                   aria-invalid={bad || undefined}
                   onChange={(e) =>
-                    setSlots(slots.map((s, j) => (j === i ? { ...s, time: e.target.value } : s)))
+                    setSlots(
+                      slots.map((s, j) =>
+                        j === i ? { ...s, time: typeClock(e.target.value, s.time) } : s,
+                      ),
+                    )
                   }
                   className="min-w-0 flex-1 bg-transparent text-center font-bold text-ocean outline-none placeholder:font-medium placeholder:text-body/50"
                 />
@@ -193,7 +204,10 @@ export function ScheduleFields({
         {freeDay !== undefined && (
           <button
             type="button"
-            onClick={() => setSlots([...slots, { weekday: freeDay, time: "" }])}
+            // Most classes meet at the same hour each day: start from the previous row's time.
+            onClick={() =>
+              setSlots([...slots, { weekday: freeDay, time: slots.at(-1)?.time ?? "" }])
+            }
             className="flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-whale bg-white font-extrabold text-brand hover:border-brand hover:bg-surface"
           >
             <Plus aria-hidden size={18} weight="bold" />

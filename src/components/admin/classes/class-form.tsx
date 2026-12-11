@@ -91,6 +91,12 @@ export function ClassForm({
   const [step, setStep] = useState(1);
   const [maxStep, setMaxStep] = useState(1);
   const [seen, setSeen] = useState(state);
+  // A refusal's banner stays until the teacher moves on, so an old error never sits over new input.
+  const [banner, setBanner] = useState(false);
+  const go = (k: number) => {
+    setStep(k);
+    setBanner(false);
+  };
   if (seen !== state) {
     // A refused submit opens the first step with an error.
     setSeen(state);
@@ -105,7 +111,10 @@ export function ClassForm({
             ? 3
             : 4,
     );
-    if (state.status === "error") setStep(errorStep);
+    if (state.status === "error") {
+      setStep(errorStep);
+      setBanner(true);
+    }
   }
   const n = (v: number) => formatNumber(v, locale);
 
@@ -127,6 +136,8 @@ export function ClassForm({
   const [isPublic, setIsPublic] = useState(defaults.isPublic);
   const [picks, setPicks] = useState(defaults.studentIds);
 
+  // The form's opening time: close enough for an early hint; the server checks the exact time on save.
+  const [openedAt] = useState(Date.now);
   const sessionCount = Number(toLatinDigits(count)) || 0;
   const validSlots = slots.flatMap((s) => {
     const m = parseClock(s.time);
@@ -143,12 +154,14 @@ export function ClassForm({
         })
       : [];
   const last = times.at(-1);
+  // Said on the schedule step, not after picking learners: a 12-hour habit ("9:15" for the evening) lands in the past.
+  const firstPast = !!times[0] && times[0].startsAt.getTime() <= openedAt;
   const priceValue = Number(price) || 0;
   const shownPicks = type === "private" ? picks.slice(0, 1) : picks;
   const canPick = type === "group" || shownPicks.length === 0;
   const stepBlocked =
     (step === 1 && (nameFa.trim().length < 2 || price === "")) ||
-    (step === 3 && (validSlots.length === 0 || !startOk || sessionCount < 1)) ||
+    (step === 3 && (validSlots.length === 0 || !startOk || sessionCount < 1 || firstPast)) ||
     (step === 4 && !fromClassId && shownPicks.length === 0);
 
   const err = (field: string) => {
@@ -178,7 +191,7 @@ export function ClassForm({
       <input type="hidden" name="price" value={price} />
       <input type="hidden" name="studentIds" value={JSON.stringify(shownPicks)} />
       {fromClassId && <input type="hidden" name="fromClassId" value={fromClassId} />}
-      {formError && <ErrorAlert>{formError}</ErrorAlert>}
+      {banner && formError && <ErrorAlert>{formError}</ErrorAlert>}
 
       <ol aria-label={t("form.steps")} className="grid grid-cols-4 gap-2">
         {STEPS.map((key, i) => {
@@ -190,7 +203,7 @@ export function ClassForm({
                 type="button"
                 disabled={!reached}
                 aria-current={step === k ? "step" : undefined}
-                onClick={() => setStep(k)}
+                onClick={() => go(k)}
                 className="flex w-full items-center gap-2 text-start disabled:opacity-60"
               >
                 <span
@@ -365,7 +378,7 @@ export function ClassForm({
             startsOn={startsOn}
             setStartsOn={setStartsOn}
             today={today}
-            err={err}
+            err={(f) => (f === "startsOn" && firstPast ? t("errors.past") : err(f))}
             last={last?.startsAt}
             validCount={validSlots.length}
           />
@@ -440,7 +453,7 @@ export function ClassForm({
             {t("form.cancel")}
           </Link>
         ) : (
-          <button type="button" onClick={() => setStep(step - 1)} className={buttonClass("ghost")}>
+          <button type="button" onClick={() => go(step - 1)} className={buttonClass("ghost")}>
             {t("form.back")}
           </button>
         )}
@@ -449,7 +462,7 @@ export function ClassForm({
             type="button"
             disabled={stepBlocked}
             onClick={() => {
-              setStep(step + 1);
+              go(step + 1);
               setMaxStep(Math.max(maxStep, step + 1));
             }}
             className={buttonClass("primary", "w-full sm:w-auto")}

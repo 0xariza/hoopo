@@ -40,7 +40,6 @@ import {
   PanelRight,
   Presentation,
   PinOff,
-  RectangleHorizontal,
   SmilePlus,
   SwitchCamera,
   Unplug,
@@ -128,12 +127,14 @@ export function Room({
   // Desktop only: everyone equal, the speaker big, or (while it is open) the board. The faces stand
   // in a column beside the big one (design: canvas “Hoopo — Live class”).
   const [view, setView] = useState<View>("speaker");
+  // The class view to go back to from the board (grid or speaker).
+  const [classView, setClassView] = useState<View>("speaker");
   // The room's top bar, which the board's own bar joins.
   const [barHost, setBarHost] = useState<HTMLElement | null>(null);
   // A phone typing in the chat: the board folds to a strip and the bottom bar steps aside.
   const [typing, setTyping] = useState(false);
   // A phone's board full screen, upright or sideways.
-  const [boardFull, setBoardFull] = useState<"portrait" | "landscape" | null>(null);
+  const [boardFull, setBoardFull] = useState(false);
   // The shared screen the teacher left for the board (it comes back from the bar).
   const [hiddenShare, setHiddenShare] = useState<string | null>(null);
   const speaking = useSpeakingParticipants();
@@ -150,8 +151,8 @@ export function Room({
   const [boardWas, setBoardWas] = useState(false);
   if (board.open !== boardWas) {
     setBoardWas(board.open);
-    setView(board.open ? "board" : "speaker");
-    if (!board.open) setBoardFull(null);
+    setView(board.open ? "board" : classView);
+    if (!board.open) setBoardFull(false);
   }
   const [full, setFull] = useState(false);
   useEffect(() => {
@@ -340,24 +341,28 @@ export function Room({
   const boardShown = board.open && !pinnedTrack && !shareShown && !presenting && view === "board";
   const gridView = !narrow && view === "grid" && !pinnedTrack && !shareShown && !presenting;
   // While you present a whole screen or tab, the big spot holds the "presenting" card instead.
+  // A phone without the board or a screen is Meet's grid: everyone else fills it, you float on top.
+  const phoneGrid = narrow && !boardShown && !pinnedTrack && !shareShown && !presenting;
   const main =
-    boardShown || gridView
+    boardShown || gridView || phoneGrid
       ? undefined
       : (pinnedTrack ?? shareShown ?? (presenting ? undefined : speaker));
 
   // ---- faces: a fixed number of places, the talker comes in where the quietest was ----
   const [faceBox, faceSize] = useBoxSize<HTMLUListElement>();
-  const cams = [...others, ...(self ? [self] : [])].filter((tr) => tr !== main);
+  const cams = [...others, ...(self && !phoneGrid ? [self] : [])].filter((tr) => tr !== main);
   const byId = new Map(cams.map((tr) => [tr.participant.identity, tr]));
   const leadTrack = teacher ? undefined : others.find((tr) => isTeacher(tr.participant));
   const columnTile = (w: number) => ((w - 16) * 9) / 16 + 8;
   const places = gridView
     ? 12
-    : narrow
-      ? teacher
-        ? Math.floor((faceSize.width + 8) / 72) || 4
-        : 7
-      : Math.floor((faceSize.height + 8) / columnTile(faceSize.width || 168)) || 4;
+    : phoneGrid
+      ? 6
+      : narrow
+        ? teacher
+          ? Math.floor((faceSize.width + 8) / 72) || 4
+          : 7
+        : Math.floor((faceSize.height + 8) / columnTile(faceSize.width || 168)) || 4;
   const faceIds = useFaceSlots(
     cams.map((tr) => tr.participant.identity),
     // The last place says "+N" when there are more people than places.
@@ -370,20 +375,26 @@ export function Room({
   );
   const faces = faceIds.flatMap((id) => byId.get(id) ?? []);
   const hidden = cams.length - faces.length;
+  const gridCount = faces.length + (hidden > 0 ? 1 : 0);
 
   const pinAction = (tr: TrackReferenceOrPlaceholder): TileAction =>
     pinned === keyOf(tr)
       ? { label: t("tile.unpin"), icon: PinOff, onClick: () => setPinned(null) }
       : { label: t("tile.pin"), icon: Pin, onClick: () => setPinned(keyOf(tr)) };
-  const tile = (tr: TrackReferenceOrPlaceholder, size: "large" | "small" = "large") => (
+  const tile = (
+    tr: TrackReferenceOrPlaceholder,
+    size: "large" | "small" | "pip" = "large",
+    fill = false,
+  ) => (
     <Tile
       trackRef={tr}
       size={size}
+      fill={fill}
       self={tr.participant.isLocal}
       // A screen comes back by unpinning whoever replaced it, so it needs no menu; a phone's small
       // faces are too small for one.
       actions={
-        tr.source === Track.Source.ScreenShare || (narrow && size === "small")
+        tr.source === Track.Source.ScreenShare || (narrow && size !== "large")
           ? undefined
           : [pinAction(tr)]
       }
@@ -402,12 +413,12 @@ export function Room({
         </button>
       </li>
     );
-  const face = (tr: TrackReferenceOrPlaceholder, className = "") => (
+  const face = (tr: TrackReferenceOrPlaceholder, className = "", fill = false) => (
     <li
       key={keyOf(tr)}
       className={`min-h-0 min-w-0 motion-safe:animate-[fade-in_.3s_ease-out] ${className}`}
     >
-      {tile(tr, "small")}
+      {tile(tr, "small", fill)}
     </li>
   );
 
@@ -528,20 +539,63 @@ export function Room({
     [
       ["grid", LayoutGrid],
       ["speaker", PanelRight],
-      ["board", Presentation],
     ] as const
-  )
-    .filter(([name]) => name !== "board" || board.open || (teacher && board.available))
-    .map(([name, icon]) => ({
-      icon,
-      label: t(`header.${name}`),
-      pressed: view === name && (name !== "board" || board.open),
-      onClick: () => {
-        // The teacher's Board layout opens the board for everyone.
-        if (name === "board" && !board.open) board.toggle();
-        setView(name);
-      },
-    }));
+  ).map(([name, icon]) => ({
+    icon,
+    label: t(`header.${name}`),
+    pressed: view === name,
+    onClick: () => {
+      setView(name);
+      setClassView(name);
+    },
+  }));
+  // Class | Board: the board and everything about it lives in board view only. Learners see the
+  // switch while the board is open; the teacher always, and "Board" opens it for everyone.
+  const onBoard = boardShown;
+  const toBoard = () => {
+    if (!board.open) board.toggle();
+    setPinned(null);
+    if (share) setHiddenShare(keyOf(share));
+    setView("board");
+  };
+  const viewSwitch = (board.open || (teacher && board.available)) && (
+    <div
+      role="group"
+      aria-label={t("controls.view")}
+      className="flex shrink-0 gap-0.5 rounded-[12px] bg-white/8 p-0.5"
+    >
+      {(
+        [
+          ["class", Users, !onBoard, () => setView(classView)],
+          ["board", Presentation, onBoard, toBoard],
+        ] as const
+      ).map(([name, Icon, on, go]) => (
+        <button
+          key={name}
+          type="button"
+          aria-pressed={on}
+          aria-label={name === "board" && board.open && !on ? t("controls.boardOpen") : undefined}
+          title={name === "class" ? t("controls.viewClass") : t("controls.viewBoard")}
+          onClick={go}
+          className={`relative flex min-h-10 min-w-11 items-center justify-center gap-1.5 rounded-[10px] px-2.5 text-sm font-bold md:min-h-9 ${
+            on ? "bg-white text-navy" : "text-room-muted hover:text-white"
+          }`}
+        >
+          <Icon aria-hidden size={16} />
+          {/* The board's bar is full: there the switch keeps its icons only. */}
+          <span className={onBoard ? "max-2xl:sr-only" : "max-md:sr-only"}>
+            {name === "class" ? t("controls.viewClass") : t("controls.viewBoard")}
+          </span>
+          {name === "board" && board.open && !on && (
+            <span
+              aria-hidden="true"
+              className="absolute top-1 end-1 size-2 rounded-full bg-room-cinnamon"
+            />
+          )}
+        </button>
+      ))}
+    </div>
+  );
   const flip = async () => {
     const cam = localParticipant.getTrackPublication(Track.Source.Camera)?.track as
       LocalVideoTrack | undefined;
@@ -562,19 +616,10 @@ export function Room({
       ? { icon: SmilePlus, label: t("controls.reactLabel"), onClick: () => setReacting(!reacting) }
       : null,
     // The teacher's Layout button leaves the bar on a tablet (and a learner has none).
-    ...(!narrow && (!teacher || tablet) ? layoutItems : []),
-    teacher && board.open
+    ...(!narrow && !onBoard && (!teacher || tablet) ? layoutItems : []),
+    teacher && onBoard
       ? { icon: Presentation, label: tb("live.close"), onClick: board.toggle }
-      : teacher && board.available
-        ? {
-            icon: Presentation,
-            label: tb("live.openLabel"),
-            onClick: () => {
-              board.toggle();
-              setView("board");
-            },
-          }
-        : null,
+      : null,
     canShare && !narrow
       ? {
           icon: ScreenShare,
@@ -626,15 +671,8 @@ export function Room({
   // The room's own controls at the end of the bar (desktop and tablet).
   const trail = (
     <div className="flex items-center gap-1">
-      {teacher && !tablet && (
+      {teacher && !tablet && !onBoard && (
         <BarMenu icon={Presentation} label={t("header.layout")} chevron items={layoutItems} />
-      )}
-      {teacher && share && board.open && shareShown && (
-        <BarButton
-          icon={Presentation}
-          label={t("stage.toBoard")}
-          onClick={() => setHiddenShare(keyOf(share))}
-        />
       )}
       <span aria-hidden="true" className="w-1" />
       {mic}
@@ -725,7 +763,7 @@ export function Room({
       type="button"
       aria-label={t("stage.boardFull")}
       title={t("stage.boardFull")}
-      onClick={() => setBoardFull("portrait")}
+      onClick={() => setBoardFull(true)}
       className="absolute end-2 bottom-2 z-10 grid size-11 place-items-center rounded-[12px] bg-navy/90 text-white shadow-[0_4px_12px_rgba(27,37,64,.3)]"
     >
       <Maximize aria-hidden size={20} />
@@ -801,16 +839,10 @@ export function Room({
       </div>
     );
 
-  // ---- phone: the board full screen, upright or sideways ----
+  // ---- phone: the board full screen, upright or (held) sideways ----
   if (boardFull && boardShown && (narrow || landscapePhone)) {
-    const sideways = boardFull === "landscape" || !portrait;
-    // Auto-rotate off (or an iPhone): the page stays upright, so the board is turned with CSS.
-    const turned = sideways && portrait;
-    const exit = () => {
-      screen.orientation?.unlock?.();
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      setBoardFull(null);
-    };
+    const sideways = !portrait;
+    const exit = () => setBoardFull(false);
     const teacherTile = leadTrack && (
       <div className="h-11 w-16 shrink-0 overflow-hidden rounded-[10px]">
         {tile(leadTrack, "small")}
@@ -844,18 +876,10 @@ export function Room({
     );
     return (
       <div className="fixed inset-0 overflow-hidden bg-room text-white">
-        <div
-          className={`flex bg-navy ${sideways ? "flex-row" : "size-full flex-col"} ${
-            // Turned a quarter clockwise around its top-left corner, then moved back on screen.
-            turned
-              ? "absolute top-0 left-0 h-[100dvw] w-[100dvh] origin-top-left translate-x-[100dvw] rotate-90"
-              : sideways
-                ? "size-full"
-                : ""
-          }`}
-        >
+        <div className={`flex size-full bg-navy ${sideways ? "flex-row" : "flex-col"}`}>
           <div className="relative min-h-0 min-w-0 flex-1">
-            {board.render({ turned })}
+            {/* With bar slots, even empty ones: square corners, full screen. */}
+            {board.render({})}
             {noticeEl && <div className="absolute inset-x-3 bottom-3 z-10">{noticeEl}</div>}
           </div>
           {sideways ? (
@@ -872,27 +896,6 @@ export function Room({
             <div className="order-first flex shrink-0 items-center gap-1 px-1.5 pt-[max(.25rem,env(safe-area-inset-top))] pb-1">
               {controls}
               <span className="flex-1" />
-              <button
-                type="button"
-                onClick={() => {
-                  setBoardFull("landscape");
-                  document.documentElement
-                    .requestFullscreen()
-                    // Not in every browser's types yet; where it fails, the CSS turn stands in.
-                    .then(() =>
-                      (
-                        screen.orientation as ScreenOrientation & {
-                          lock?: (o: string) => Promise<void>;
-                        }
-                      ).lock?.("landscape"),
-                    )
-                    .catch(() => {});
-                }}
-                className="flex min-h-11 items-center gap-1.5 rounded-[12px] bg-white/10 px-3 text-sm font-bold"
-              >
-                <RectangleHorizontal aria-hidden size={18} />
-                {t("stage.landscape")}
-              </button>
               {teacherTile}
             </div>
           )}
@@ -915,12 +918,20 @@ export function Room({
           {plus("aspect-video shrink-0")}
         </ul>
         <main id="main" className="relative min-h-0 min-w-0 flex-1 py-2">
-          {spot({ lead: sig })}
+          {spot({
+            lead: (
+              <>
+                {sig}
+                {viewSwitch}
+              </>
+            ),
+          })}
           {droppedEl}
           {reactionsEl}
           {noticeEl && <div className="absolute inset-x-3 bottom-3 z-10">{noticeEl}</div>}
         </main>
         <div className="flex w-25 shrink-0 flex-col items-center justify-center gap-1 overflow-x-clip overflow-y-auto [&_[data-tip]]:hidden bg-navy py-2 pe-[env(safe-area-inset-right)] text-white rtl:pe-0 rtl:ps-[env(safe-area-inset-left)]">
+          {!boardShown && viewSwitch}
           {mic}
           {cam}
           {teacher ? peopleButton : handButton}
@@ -951,70 +962,120 @@ export function Room({
             <div className="flex min-h-13 items-center gap-1 px-1.5 py-1">
               {lead}
               <p className="min-w-0 flex-1 truncate px-1 text-sm font-semibold">{info.title}</p>
+              {viewSwitch}
               {leave}
             </div>
           )}
         </header>
         {noticeEl && <div className="shrink-0 px-3 pt-2">{noticeEl}</div>}
-        <main id="main" className="flex min-h-0 flex-1 flex-col gap-2 pt-2">
-          {teacher && (
-            <ul
-              ref={faceBox}
-              aria-label={t("stage.faces")}
-              className="flex h-16 shrink-0 gap-2 overflow-hidden px-2"
-            >
-              {faces.map((tr) => face(tr, "w-16 shrink-0"))}
-              {plus("w-16 shrink-0")}
-            </ul>
-          )}
-          {keyboard && (
-            <button
-              type="button"
-              onClick={() => (document.activeElement as HTMLElement | null)?.blur()}
-              className="mx-2 flex h-11 shrink-0 items-center gap-2 rounded-[12px] bg-room-card px-3 text-sm font-semibold"
-            >
-              <AudioLines aria-hidden size={16} className="text-room-teal" />
-              {t("stage.boardStrip", { name: teacherName || info.title })}
-            </button>
-          )}
-          {/* Hidden, not gone, while typing: the board keeps its place and the teacher's undo. */}
-          <div
-            className={`relative min-h-0 w-full ${keyboard ? "hidden" : ""} ${
-              teacher ? "flex-1" : "aspect-[16/10] max-h-[45dvh] shrink-0"
-            }`}
-          >
-            {spot(boardShown ? { to: barHost, lead, trail: leave } : undefined)}
-            {fullButton}
-            {droppedEl}
+        {phoneGrid ? (
+          <main id="main" className="relative flex min-h-0 flex-1 flex-col p-2">
+            {panelEl ??
+              (faces.length ? (
+                <ul
+                  aria-label={t("stage.faces")}
+                  // Meet's phone grid: one or two people stacked, more in two columns, the odd one
+                  // out across the top.
+                  className={`grid size-full gap-2 ${gridCount > 2 ? "grid-cols-2" : "grid-cols-1"}`}
+                  style={{
+                    gridTemplateRows: `repeat(${gridCount > 2 ? Math.ceil(gridCount / 2) : gridCount}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {faces.map((tr, i) =>
+                    face(tr, i === 0 && gridCount > 2 && gridCount % 2 ? "col-span-2" : "", true),
+                  )}
+                  {plus()}
+                </ul>
+              ) : (
+                <Alone text={teacher ? t("stage.aloneTeacher") : t("stage.aloneLearner")} />
+              ))}
+            {self && !panelEl && (
+              <div className="absolute end-4 bottom-4 z-10 aspect-[3/4] w-24 rounded-[14px] shadow-lg">
+                {tile(self, "pip", true)}
+              </div>
+            )}
             {reactionsEl}
-          </div>
-          {panelEl ??
-            (!teacher && (
+          </main>
+        ) : (
+          <main id="main" className="flex min-h-0 flex-1 flex-col gap-2 pt-2">
+            {teacher && (
               <ul
+                ref={faceBox}
                 aria-label={t("stage.faces")}
-                className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-2 pb-1"
+                className="flex h-16 shrink-0 gap-2 overflow-hidden px-2"
               >
-                {first ? (
-                  <>
-                    {face(first, "flex-[3]")}
-                    <li className="min-h-0 flex-[4]">
+                {faces.map((tr) => face(tr, "w-16 shrink-0"))}
+                {plus("w-16 shrink-0")}
+              </ul>
+            )}
+            {keyboard && (
+              <button
+                type="button"
+                onClick={() => (document.activeElement as HTMLElement | null)?.blur()}
+                className="mx-2 flex h-11 shrink-0 items-center gap-2 rounded-[12px] bg-room-card px-3 text-sm font-semibold"
+              >
+                <AudioLines aria-hidden size={16} className="text-room-teal" />
+                {t("stage.boardStrip", { name: teacherName || info.title })}
+              </button>
+            )}
+            {/* Hidden, not gone, while typing: the board keeps its place and the teacher's undo. */}
+            <div
+              className={`relative min-h-0 w-full ${keyboard ? "hidden" : ""} ${
+                teacher || boardShown ? "flex-1" : "aspect-[16/10] max-h-[45dvh] shrink-0"
+              }`}
+            >
+              {spot(
+                boardShown
+                  ? {
+                      to: barHost,
+                      lead,
+                      trail: (
+                        <>
+                          {viewSwitch}
+                          {leave}
+                        </>
+                      ),
+                    }
+                  : undefined,
+              )}
+              {fullButton}
+              {/* Board view: the board fills the screen, the teacher's face stays in a corner. */}
+              {!teacher && boardShown && leadTrack && (
+                <div className="absolute start-2 bottom-2 z-10 h-24 w-18 shadow-lg">
+                  {tile(leadTrack, "pip", true)}
+                </div>
+              )}
+              {droppedEl}
+              {reactionsEl}
+            </div>
+            {panelEl ??
+              (!teacher && !boardShown && (
+                <ul
+                  aria-label={t("stage.faces")}
+                  className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-2 pb-1"
+                >
+                  {first ? (
+                    <>
+                      {face(first, "flex-[3]")}
+                      <li className="min-h-0 flex-[4]">
+                        <ul className="grid size-full auto-rows-fr grid-cols-3 gap-2">
+                          {small.map((tr) => face(tr))}
+                          {plus()}
+                        </ul>
+                      </li>
+                    </>
+                  ) : (
+                    <li className="min-h-0 flex-1">
                       <ul className="grid size-full auto-rows-fr grid-cols-3 gap-2">
-                        {small.map((tr) => face(tr))}
+                        {faces.map((tr) => face(tr))}
                         {plus()}
                       </ul>
                     </li>
-                  </>
-                ) : (
-                  <li className="min-h-0 flex-1">
-                    <ul className="grid size-full auto-rows-fr grid-cols-3 gap-2">
-                      {faces.map((tr) => face(tr))}
-                      {plus()}
-                    </ul>
-                  </li>
-                )}
-              </ul>
-            ))}
-        </main>
+                  )}
+                </ul>
+              ))}
+          </main>
+        )}
         {!keyboard && (
           <footer
             aria-label={t("controls.bar")}
@@ -1045,6 +1106,8 @@ export function Room({
           <div className="flex min-h-13 items-center gap-2 bg-navy px-2 py-1.5 text-white">
             {lead}
             <p className="min-w-0 flex-1 truncate text-sm font-semibold">{info.title}</p>
+            {viewSwitch}
+            <span className="flex-1" />
             {trail}
           </div>
         )}
@@ -1081,7 +1144,20 @@ export function Room({
               {plus("", gridTileSize(gridSize, faces.length + 1, 12))}
             </ul>
           ) : (
-            spot(boardShown ? { to: barHost, lead, trail } : undefined)
+            spot(
+              boardShown
+                ? {
+                    to: barHost,
+                    lead: (
+                      <>
+                        {lead}
+                        {viewSwitch}
+                      </>
+                    ),
+                    trail,
+                  }
+                : undefined,
+            )
           )}
           {droppedEl}
           {reactionsEl}

@@ -186,7 +186,7 @@ export function ToolButton({
   trailing: Trailing,
   onClick,
 }: {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   label: string;
   /** A small icon after the label (a chevron: the button opens a menu). */
   trailing?: LucideIcon;
@@ -213,7 +213,7 @@ export function ToolButton({
       onClick={onClick}
       className={`group relative flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-[12px] transition-colors duration-150 disabled:opacity-40 ${wide ? "px-3 text-sm font-semibold" : ""} ${pressed ? "bg-white text-navy" : "text-white hover:bg-white/12"}`}
     >
-      <Icon aria-hidden size={18} />
+      {Icon && <Icon aria-hidden size={18} />}
       {dot && (
         <span
           aria-hidden="true"

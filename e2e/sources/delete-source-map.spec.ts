@@ -24,7 +24,8 @@ test.describe("Sources", () => {
     await trash.click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Map To Delete");
-    await dialog.getByRole("button", { name: t.deleteMap.keep, exact: true }).click();
+    // The text button: on a phone the dialog's ✕ is named "Cancel" too.
+    await dialog.getByText(t.deleteMap.keep, { exact: true }).click();
     await expect(dialog).toBeHidden();
 
     // 3. Delete it for real: the map is gone

@@ -471,7 +471,7 @@
         "noMatch": "No learner matches “{query}”.",
         "newLearner": "Add a new learner",
         "colDay": "Day",
-        "colTime": "Start time",
+        "colTime": "Start (24-hour)",
         "colEnds": "Ends",
         "nameFa": "Class name in Persian",
         "nameEn": "Class name in English",
@@ -529,7 +529,7 @@
         "description": "Keep the description under 1,000 characters.",
         "studentIds": "Choose learners from the list.",
         "tooMany": "A private class has one learner.",
-        "past": "The first session would already be in the past.",
+        "past": "The first session would already be in the past. Times are 24-hour: 9 pm is 21:00.",
         "clash": "Clashes with {name} on {when}.",
         "clashGeneric": "Clashes with another of your sessions.",
         "learner_unavailable": "One of the learners can't be added (they left, or the class is full).",
@@ -2304,7 +2304,6 @@
     "teacher": "Teacher",
     "learner": "Learner",
     "header": {
-      "board": "Board view",
       "live": "Live",
       "people": "{count, plural, one {# person} other {# people}} here",
       "layout": "Layout",
@@ -2374,7 +2373,11 @@
       "showVideo": "Show video again",
       "flip": "Switch camera",
       "react": "Send a reaction",
-      "reactLabel": "React"
+      "reactLabel": "React",
+      "view": "View",
+      "viewClass": "Class",
+      "viewBoard": "Board",
+      "boardOpen": "Board, open now"
     },
     "notice": {
       "connecting": "Connecting…",
@@ -2419,9 +2422,7 @@
       "moreFaces": "{count, plural, one {# more person} other {# more people}}",
       "boardStrip": "{name}'s board · tap to see",
       "boardFull": "Board full screen",
-      "landscape": "Landscape",
       "inClass": "+{count} in class",
-      "toBoard": "Back to the board",
       "revoke": "Take back permission",
       "mayRevoke": "{name} can take the permission back at any time.",
       "plusN": "+{count, number}"
@@ -2921,7 +2922,6 @@
     },
     "undo": "Undo (Ctrl Z)",
     "redo": "Redo (Ctrl Shift Z)",
-    "zoom": "Zoom",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "fit": "Fit all",

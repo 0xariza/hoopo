@@ -44,12 +44,21 @@ test("a learner's board tools unlock when Mona lets them write", async ({
   await enterRoom(sara, `/en/app/classroom/${sessionId}`);
 
   // 1. Mona shows the board: Sara's tools are there, greyed and locked.
-  await mona.getByRole("button", { name: t.controls.more }).click();
-  await mona.getByRole("button", { name: b.live.openLabel }).click();
+  await mona
+    .getByRole("group", { name: t.controls.view })
+    .getByRole("button", { name: t.controls.viewBoard })
+    .click();
   const locked = sara.locator('[role="toolbar"][inert]');
   await expect(locked).toBeVisible({ timeout: 20_000 });
   await expect(locked).toHaveAttribute("title", b.live.locked);
   await expect(locked.locator(`[aria-label="${b.tools.text}"]`)).toBeVisible();
+
+  // 1b. Sara steps back to the class view: nothing of the board there, a dot says it is open.
+  const saraView = sara.getByRole("group", { name: t.controls.view });
+  await saraView.getByRole("button", { name: t.controls.viewClass }).click();
+  await expect(sara.getByRole("toolbar", { name: b.toolbar })).toHaveCount(0);
+  await saraView.getByRole("button", { name: t.controls.boardOpen }).click();
+  await expect(locked).toBeVisible();
 
   // 2. Mona writes; Sara sees it.
   await write(mona, "Mona's word", [0.5, 0.5]);

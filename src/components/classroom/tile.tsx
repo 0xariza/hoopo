@@ -48,6 +48,7 @@ export function Tile({
   actions,
   videoStyle,
   onVideoSize,
+  fill = false,
 }: {
   trackRef: TrackReferenceOrPlaceholder;
   size?: "large" | "small" | "pip";
@@ -56,6 +57,8 @@ export function Tile({
   videoStyle?: CSSProperties;
   /** Told whenever the picture's own size changes (a shared window being resized). */
   onVideoSize?: (size: { width: number; height: number }) => void;
+  /** Fill the tile even if that crops the camera, as Meet's phone grid does. */
+  fill?: boolean;
 }) {
   const t = useTranslations("Classroom");
   const p = trackRef.participant;
@@ -84,7 +87,7 @@ export function Tile({
   const [video, setVideo] = useState<{ width: number; height: number } | null>(null);
   // A screen is never cropped, nor is anyone's camera: a tile fills only when the shapes match, so
   // a phone held upright shows whole (with dark sides), not zoomed in.
-  const fit = isShare ? "contain" : videoFit(boxSize, video);
+  const fit = isShare ? "contain" : fill ? "cover" : videoFit(boxSize, video);
 
   return (
     <figure

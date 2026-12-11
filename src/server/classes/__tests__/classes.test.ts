@@ -13,7 +13,8 @@ import {
   teacherLearners,
 } from "@/db/schema";
 import { recordPayment } from "@/server/billing/payments";
-import { fromTehranTime } from "@/lib/format";
+import { formatTime, fromTehranTime, tehranDateKey } from "@/lib/format";
+import { weekdayOf } from "@/lib/schedule";
 import { createTeacher, createUser, resetDb } from "@/test/factories";
 import {
   archiveClass,
@@ -179,6 +180,17 @@ describe("createClass", () => {
   it("refuses a start in the past", async () => {
     const r = await createClass(form({ startsOn: "2026-10-10" }), await teacher(), now);
     expect(r).toEqual({ ok: false, error: "past" });
+  });
+
+  it("takes a class that starts 15 minutes from now, today", async () => {
+    const at = new Date(Date.now() + 15 * 60_000);
+    const day = tehranDateKey(at);
+    const time = formatTime(at, "en");
+    const r = await createClass(
+      form({ startsOn: day, slots: JSON.stringify([{ weekday: weekdayOf(day), time }]) }),
+      await teacher(),
+    );
+    expect(r.ok, `${day} ${time}: ${JSON.stringify(r)}`).toBe(true);
   });
 
   it("refuses times that overlap another class and names it", async () => {

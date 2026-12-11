@@ -35,8 +35,10 @@ test("Mona's timer, tape and listening clip reach the class", async ({
   await login(sara, STUDENT.local, PASSWORD);
   await enterRoom(mona, `/en/admin/classroom/${sessionId}`);
   await enterRoom(sara, `/en/app/classroom/${sessionId}`);
-  await mona.getByRole("button", { name: t.controls.more }).click();
-  await mona.getByRole("button", { name: b.live.openLabel }).click();
+  await mona
+    .getByRole("group", { name: t.controls.view })
+    .getByRole("button", { name: t.controls.viewBoard })
+    .click();
   await expect(sara.getByRole("application", { name: b.label })).toBeVisible({ timeout: 20_000 });
 
   // 1. Mona starts a 2-minute timer: both boards count down.

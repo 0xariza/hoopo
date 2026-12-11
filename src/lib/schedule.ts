@@ -17,6 +17,19 @@ export function parseClock(input: string): number | null {
 }
 
 /** Minutes after midnight → "18:30" (wraps past midnight). */
+/**
+ * Typing a 24-hour time without the colon: "1830" → "18:30", and the colon shows as soon as the
+ * hour is typed ("18" → "18:") so nobody thinks they must type it. Deleting (input shorter than
+ * `prev`) never adds it back. A first digit above 2 can only be a one-digit hour: "9" → "09:".
+ */
+export function typeClock(input: string, prev = ""): string {
+  let d = toLatinDigits(input).replace(/\D/g, "");
+  if (/^[3-9]/.test(d)) d = `0${d}`;
+  d = d.slice(0, 4);
+  if (d.length > 2) return `${d.slice(0, 2)}:${d.slice(2)}`;
+  return d.length === 2 && input.length > prev.length ? `${d}:` : d;
+}
+
 export function formatClock(minutes: number): string {
   const m = ((minutes % 1440) + 1440) % 1440;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

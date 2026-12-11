@@ -58,7 +58,7 @@ export function PreJoin({
       audio: micOn ? { deviceId: audioId || undefined } : false,
       video: camOn
         ? videoId
-          ? { deviceId: videoId }
+          ? { deviceId: videoId, resolution: captureSize(640, 360) }
           : { facingMode: facing, resolution: captureSize(640, 360) }
         : false,
       // Re-run after "Try again".

@@ -249,7 +249,6 @@ export function Board({
   trail,
   lockNote,
   barTo,
-  turned = false,
   children,
   className = "",
 }: {
@@ -299,8 +298,6 @@ export function Board({
    * full width); null while that element isn't there yet.
    */
   barTo?: HTMLElement | null;
-  /** The board is shown turned a quarter clockwise (a phone held upright, the board landscape). */
-  turned?: boolean;
   /** More controls for the top bar. */
   children?: ReactNode;
   className?: string;
@@ -816,10 +813,7 @@ export function Board({
   // ---- pointer input ----
   const local = (e: { clientX: number; clientY: number }): Point => {
     const r = viewport.current!.getBoundingClientRect();
-    // Turned a quarter clockwise: the board's top-left corner is the screen box's top-right.
-    return turned
-      ? [e.clientY - r.top, r.right - e.clientX]
-      : [e.clientX - r.left, e.clientY - r.top];
+    return [e.clientX - r.left, e.clientY - r.top];
   };
   const selBox = () => union(items.filter((i) => sel.includes(i.id)).map(bbox));
   const shownLoop = tool === "lasso" && sel.length && loop ? loop : null;
@@ -1784,7 +1778,7 @@ export function Board({
                 // Until the teacher allows it, a learner's tools show but do nothing.
                 inert={locked && access === "none"}
                 title={locked && access === "none" ? t("live.locked") : undefined}
-                className={`${locked && access === "none" ? `opacity-40 ${lockNote ? "@max-[40rem]:hidden" : ""}` : ""} order-last flex w-full flex-wrap items-center justify-center gap-1 border-t border-white/10 pt-1 @min-[70rem]:order-none @min-[70rem]:w-auto @min-[70rem]:flex-1 @min-[70rem]:border-0 @min-[70rem]:pt-0`}
+                className={`${locked && access === "none" ? `opacity-40 ${lockNote ? "@max-[40rem]:hidden" : ""}` : ""} ${lead || trail ? "@max-[40rem]:order-last @max-[40rem]:basis-full" : ""} flex min-w-0 flex-1 items-center justify-center-safe gap-1 overflow-x-auto [scrollbar-width:none] @min-[40rem]:order-last @min-[40rem]:w-full @min-[40rem]:flex-none @min-[40rem]:flex-wrap @min-[40rem]:overflow-visible @min-[40rem]:border-t @min-[40rem]:border-white/10 @min-[40rem]:pt-1 @min-[70rem]:order-none @min-[70rem]:w-auto @min-[70rem]:flex-1 @min-[70rem]:border-0 @min-[70rem]:pt-0`}
               >
                 {navTools.map((k) => (
                   <ToolButton
@@ -1912,9 +1906,13 @@ export function Board({
             )}
 
             <div className="ms-auto flex items-center gap-1 text-sm">
-              {/* Zoom, Fit and Download in one menu: the bar keeps room for the class's own controls. */}
+              {/* − and + right in the bar; Fit and Download wait in the value's menu. */}
               <ToolButton
-                icon={Maximize}
+                icon={Minus}
+                label={t("zoomOut")}
+                onClick={() => moveCam(zoomAt(cam, [size.width / 2, size.height / 2], 0.8), true)}
+              />
+              <ToolButton
                 label={t("zoomValue", { value: Math.round(z * 100) / 100 })}
                 tip={t("zoomMenu")}
                 trailing={ChevronDown}
@@ -1922,6 +1920,11 @@ export function Board({
                 expanded={menu === "zoom"}
                 onClick={() => setMenu(menu === "zoom" ? null : "zoom")}
                 wide
+              />
+              <ToolButton
+                icon={Plus}
+                label={t("zoomIn")}
+                onClick={() => moveCam(zoomAt(cam, [size.width / 2, size.height / 2], 1.25), true)}
               />
               {trail}
             </div>
@@ -2139,32 +2142,6 @@ export function Board({
           )}
           {menu === "zoom" && (
             <div className="absolute end-2 top-full mt-2 w-60 rounded-[14px] border border-hairline bg-white p-1.5 text-navy shadow-[0_12px_32px_rgba(27,37,64,.18)]">
-              <div className="flex items-center gap-1 p-1">
-                <button
-                  type="button"
-                  aria-label={t("zoomOut")}
-                  onClick={() => moveCam(zoomAt(cam, [size.width / 2, size.height / 2], 0.8), true)}
-                  className="grid size-11 place-items-center rounded-lg border border-hairline hover:bg-surface"
-                >
-                  <Minus aria-hidden size={18} />
-                </button>
-                <output
-                  aria-label={t("zoom")}
-                  className="flex-1 text-center text-sm font-semibold tabular-nums"
-                >
-                  {t("zoomValue", { value: Math.round(z * 100) / 100 })}
-                </output>
-                <button
-                  type="button"
-                  aria-label={t("zoomIn")}
-                  onClick={() =>
-                    moveCam(zoomAt(cam, [size.width / 2, size.height / 2], 1.25), true)
-                  }
-                  className="grid size-11 place-items-center rounded-lg border border-hairline hover:bg-surface"
-                >
-                  <Plus aria-hidden size={18} />
-                </button>
-              </div>
               <MenuRow
                 icon={Maximize}
                 label={t("fit")}

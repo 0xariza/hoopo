@@ -82,9 +82,11 @@ given number of minutes from now. Tests run in English on phones.
 
 **Steps:**
 
-1. Seed a make-up that started 5 minutes ago; Mona and Sara join the room; Mona picks "Show the
-   board to everyone" in More - expect: Sara sees the board with her tools greyed and locked ("Your teacher can let you write
+1. Seed a make-up that started 5 minutes ago; Mona and Sara join the room; Mona picks "Board"
+   in the bar's Class | Board switch - expect: Sara is taken to the board view, her tools greyed and locked ("Your teacher can let you write
    on the board")
+   1b. Sara picks "Class" - expect: no board tools; "Board" carries a dot ("Board, open now"); picking it
+   brings the board back
 2. Mona writes "Mona's word" with the Text tool - expect: Sara sees it
 3. Mona opens People on the board's bar and turns on "Learners can write" - expect: Sara's tools unlock and she reads "You can write
    on the board"
@@ -101,7 +103,7 @@ given number of minutes from now. Tests run in English on phones.
 **Steps:**
 
 1. Seed a make-up that started 5 minutes ago; Mona and Sara join the room; Mona shows the board
-   from More and starts a 2-minute timer - expect: both boards count down
+   with the Class | Board switch and starts a 2-minute timer - expect: both boards count down
 2. Mona writes "went" and drags tape across it - expect: Sara sees solid tape
 3. Mona taps the tape - expect: she is offered "Hide"; the tape turns see-through on Sara's
    board

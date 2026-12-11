@@ -26,7 +26,8 @@ export function learnerItems(
       primary,
       secondary,
       keywords: p.phone,
-      meta: `${formatPhone(p.phone)} · ${statusLabel(p.status)}`,
+      // LRI…PDI: the number reads left to right inside Persian text, groups in order.
+      meta: `\u2066${formatPhone(p.phone)}\u2069 · ${statusLabel(p.status)}`,
       disabled: !!tag,
       tag: tag ?? statusLabel(p.status),
     };

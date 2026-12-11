@@ -246,13 +246,17 @@ export async function playTestSound(sinkId?: string) {
 }
 
 /**
- * Capture size in the screen's orientation. An upright phone gets 3:4, its sensor's own shape:
- * anything narrower (9:16) makes the browser crop the sides, which looks zoomed in.
+ * Capture size in the screen's orientation (an upright phone gets 3:4, its sensor's own shape).
+ * The size only picks the camera's nearest mode: `resizeMode: "none"` stops the browser cropping
+ * to it. Chrome on Android applies the size to the unturned sensor frame, so an upright phone got
+ * a cropped, zoomed-in landscape picture.
  */
-export const captureSize = (width: number, height: number) =>
-  typeof matchMedia !== "undefined" && matchMedia("(orientation: portrait)").matches
+export const captureSize = (width: number, height: number) => ({
+  ...(typeof matchMedia !== "undefined" && matchMedia("(orientation: portrait)").matches
     ? { width: height, height: Math.round((height * 4) / 3) }
-    : { width, height };
+    : { width, height }),
+  resizeMode: "none" as const,
+});
 
 /** A steady avatar colour per person, readable with white initials. */
 const AVATAR = ["#0e7c7f", "#5b4bb0", "#c2417a", "#3f6fd8", "#a64916", "#1f7a4d"];

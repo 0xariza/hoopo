@@ -7,6 +7,7 @@ import {
   formatHours,
   nextDateOn,
   parseClock,
+  typeClock,
   sessionTimes,
   weekdayOf,
   weekStartOf,
@@ -25,6 +26,25 @@ describe("parseClock", () => {
 
   it.each(["", "24:00", "18:60", "abc", "183"])("refuses %s", (input) => {
     expect(parseClock(input)).toBeNull();
+  });
+});
+
+describe("typeClock", () => {
+  it.each([
+    ["18", "18:"],
+    ["183", "18:3"],
+    ["1830", "18:30"],
+    ["۱۸۳۰", "18:30"],
+    ["18:30", "18:30"],
+    ["9", "09:"],
+    ["915", "09:15"],
+    ["183045", "18:30"],
+    ["", ""],
+  ])("%s → %s", (input, out) => expect(typeClock(input)).toBe(out));
+
+  it("doesn't put the colon back while deleting", () => {
+    expect(typeClock("18", "18:")).toBe("18");
+    expect(typeClock("1", "18")).toBe("1");
   });
 });
 
