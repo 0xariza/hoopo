@@ -69,7 +69,9 @@ async function Invoice({ params }: { params: Promise<{ id: string }> }) {
                   month: jalaliMonthLabel(r.period, locale),
                   number: formatNumber(r.number, locale),
                 })
-              : t("course", { number: formatNumber(r.number, locale) })}
+              : t(r.kind === "sessions" ? "sessionsTitle" : "course", {
+                  number: formatNumber(r.number, locale),
+                })}
           </h1>
           <p className="mt-1">
             <Link
@@ -89,9 +91,9 @@ async function Invoice({ params }: { params: Promise<{ id: string }> }) {
         <div className="space-y-5">
           <section aria-labelledby="lines" className={card}>
             <h2 id="lines" className={heading}>
-              {r.period ? t("sessions") : t("fee")}
+              {r.kind === "course" ? t("fee") : t("sessions")}
             </h2>
-            {r.period && <p className="text-sm">{t("sessionsLead")}</p>}
+            {r.kind !== "course" && <p className="text-sm">{t("sessionsLead")}</p>}
             <ul className="divide-y divide-mist">
               {d.lines
                 .filter((l) => l.kind === "session" || l.kind === "course_fee")
@@ -193,7 +195,7 @@ async function Invoice({ params }: { params: Promise<{ id: string }> }) {
             {t("summary")}
           </h2>
           <dl className="space-y-2">
-            {r.period && (
+            {r.kind !== "course" && (
               <div className="flex justify-between">
                 <dt>{t("count")}</dt>
                 <dd className="font-bold text-ocean">{formatNumber(sessionsCount, locale)}</dd>

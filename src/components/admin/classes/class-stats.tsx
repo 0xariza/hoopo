@@ -74,7 +74,7 @@ export async function ClassStats({ stats, locale }: { stats: ClassOverview; loca
     .slice(0, 3)
     .map((p) => learnerNames(p, locale).primary)
     .join(sep);
-  const idleText = `${t("stats.idle", { count: idle.length, names: idleNames })} · ${t("stats.idleSeats", { count: stats.freeSeats })}`;
+  const idleText = t("stats.idle", { count: idle.length, names: idleNames });
 
   return (
     <div className="space-y-3">

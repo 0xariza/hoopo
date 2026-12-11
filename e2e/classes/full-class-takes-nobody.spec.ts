@@ -5,16 +5,15 @@ import { ADMIN, dayOfWeek, expect, login, messages, PASSWORD, test } from "../fi
 const t = messages.en.Admin.classes;
 
 test.describe("Classes", () => {
-  test("full-class-takes-nobody", async ({ page, seedTeaching, createLearner, createClass }) => {
-    // 1. With a full group class, open its page and then the class list
+  test("full-class-takes-nobody", async ({ page, seedTeaching, createClass }) => {
+    // 1. With a private class that has its learner, open its page and then the class list
     const { teacherId, saraId } = await seedTeaching();
-    const arash = await createLearner({ fullNameFa: "آرش کریمی", fullNameEn: "Arash" });
     const cls = await createClass({
       teacherId,
-      capacity: 2,
+      type: "private",
       startsOn: dayOfWeek(0, 1),
       slots: [{ weekday: 0, time: "10:30" }],
-      studentIds: [saraId, arash.id],
+      studentIds: [saraId],
     });
     await login(page, ADMIN.local, PASSWORD);
     await expect(page).toHaveURL(/\/en\/admin$/);
@@ -26,6 +25,6 @@ test.describe("Classes", () => {
     await page.goto("/en/admin/classes");
     const row = page.getByRole("listitem").filter({ hasText: "Morning A2" });
     await expect(row).toContainText(t.state.full);
-    await expect(row).toContainText("2/2 seats");
+    await expect(row).toContainText("1 learner");
   });
 });

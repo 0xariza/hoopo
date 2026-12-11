@@ -26,9 +26,21 @@ export const MAX_GUESTS = 3;
 /** Places beyond the class's own: Mona, one spare for a reconnecting device, and the guests. */
 const SPARE_PLACES = 2 + MAX_GUESTS;
 
+/** What someone may publish: camera and microphone, and their screen when `screen` (Mona always). */
+const sources = (screen: boolean) =>
+  screen
+    ? [
+        TrackSource.CAMERA,
+        TrackSource.MICROPHONE,
+        TrackSource.SCREEN_SHARE,
+        TrackSource.SCREEN_SHARE_AUDIO,
+      ]
+    : [TrackSource.CAMERA, TrackSource.MICROPHONE];
+
 /**
- * A join token for one person (PLAN §1 join flow). Learners may publish camera and microphone;
- * Mona may also share her screen and moderate. Everyone may set their own attributes (raise hand).
+ * A join token for one person (PLAN §1 join flow). Learners may publish camera and microphone
+ * (their screen only while Mona allows it, see `setScreenShare`); Mona may also share her screen
+ * and moderate. Everyone may set their own attributes (raise hand).
  * A guest (share link, no login) is a learner with a `guest` attribute, so the room can say so.
  */
 export async function joinToken(
@@ -50,15 +62,7 @@ export async function joinToken(
     canPublish: true,
     canPublishData: true,
     canUpdateOwnMetadata: true,
-    canPublishSources:
-      info.role === "teacher"
-        ? [
-            TrackSource.CAMERA,
-            TrackSource.MICROPHONE,
-            TrackSource.SCREEN_SHARE,
-            TrackSource.SCREEN_SHARE_AUDIO,
-          ]
-        : [TrackSource.CAMERA, TrackSource.MICROPHONE],
+    canPublishSources: sources(info.role === "teacher"),
     roomAdmin: info.role === "teacher",
   });
   return token.toJwt();
@@ -120,7 +124,24 @@ export const setAttributes = (
   attributes: Record<string, string>,
 ) => roomService().updateParticipant(roomName(sessionId), identity, { attributes });
 
-/** Who is in the room now, with their live microphone and camera tracks and the turn. */
+/**
+ * Lets a learner share their screen, or takes it back (LiveKit then stops their share). The
+ * `share` attribute tells the room. A permission update replaces the whole set, so the token's
+ * other rights are sent again.
+ */
+export const setScreenShare = (sessionId: string, identity: string, on: boolean) =>
+  roomService().updateParticipant(roomName(sessionId), identity, {
+    attributes: { share: on ? "1" : "" },
+    permission: {
+      canSubscribe: true,
+      canPublish: true,
+      canPublishData: true,
+      canUpdateMetadata: true,
+      canPublishSources: sources(on),
+    },
+  });
+
+/** Who is in the room now, with their live microphone and camera tracks, the turn and the screen. */
 export async function roomParticipants(sessionId: string) {
   const list = await roomService().listParticipants(roomName(sessionId));
   const live = (p: (typeof list)[number], source: TrackSource) =>
@@ -129,6 +150,7 @@ export async function roomParticipants(sessionId: string) {
     identity: p.identity,
     role: p.attributes.role,
     turn: p.attributes.turn === "1",
+    share: p.attributes.share === "1",
     micSid: live(p, TrackSource.MICROPHONE),
     cameraSid: live(p, TrackSource.CAMERA),
   }));

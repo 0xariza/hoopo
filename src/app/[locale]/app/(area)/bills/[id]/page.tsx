@@ -68,7 +68,9 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
         <h1 className="text-3xl sm:text-4xl">
           {r.period
             ? t("monthlyTitle", { month: jalaliMonthLabel(r.period, locale) })
-            : t("courseTitle")}
+            : r.kind === "sessions"
+              ? t("sessionsTitle")
+              : t("courseTitle")}
         </h1>
         <p>{t("from", { name: classTitle({ nameFa: r.classFa, nameEn: r.classEn }, locale) })}</p>
       </header>

@@ -4,8 +4,8 @@
 
 Mona creates classes on `/admin/classes/new`, a four-step wizard (class and tuition, class path
 (optional), schedule, learners (at least one)): Persian and English names (English optional), level
-(six buttons), private (1 learner, priced per session) or
-group (2–4 learners, priced per learner for the whole course), total sessions, session length, weekly
+(six buttons), private (1 learner, paid per session) or
+group (two or more learners, no limit; paid per learner per session or for the whole course), total sessions, session length, weekly
 rows of day + typed start time, and a start date picked from a calendar that only allows those days
 (Persian calendar in Persian, Gregorian in English). The path step picks one of her complete sources
 at the class's level and lets her untick stations, change their sessions or add class-only stations.
@@ -79,9 +79,8 @@ left to run. There is no waitlist: a full class takes nobody. Students never rea
 
 **Steps:**
 
-1. With a full group class, open its page's Learners tab - expect: "The class is full. Raise its capacity in Edit
-   class to add more." and no search box - expect: its row on `/en/admin/classes` says "Full" and
-   "2/2 seats"
+1. With a private class that has its learner, open its page's Learners tab - expect: "A private class has one
+   learner." and no search box - expect: its row on `/en/admin/classes` says "Full" and "1 learner"
 
 #### 1.5. cancel-session-and-add-make-up
 

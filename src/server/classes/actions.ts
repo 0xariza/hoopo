@@ -55,7 +55,7 @@ export async function createClassAction(
     nameEn: text(form, "nameEn"),
     level: text(form, "level"),
     type: text(form, "type"),
-    capacity: text(form, "capacity"),
+    billing: text(form, "billing"),
     sessionCount: text(form, "sessionCount"),
     sessionMinutes: text(form, "sessionMinutes"),
     slots: text(form, "slots"),
@@ -96,7 +96,8 @@ export async function updateClassAction(
     nameFa: text(form, "nameFa"),
     nameEn: text(form, "nameEn"),
     level: text(form, "level"),
-    capacity: text(form, "capacity"),
+    type: text(form, "type"),
+    billing: text(form, "billing"),
     price: text(form, "price"),
     description: text(form, "description"),
     isPublic: bool(form, "isPublic"),
@@ -141,7 +142,7 @@ export async function deleteClassAction(
   const { teacherId } = await requireTeacher();
   const id = z.uuid().safeParse(text(form, "id"));
   if (!id.success) return { status: "error", error: "not_found" };
-  const result = await deleteClass(teacherId, id.data);
+  const result = await deleteClass(teacherId, id.data, new Date(), bool(form, "force"));
   if (!result.ok) return { status: "error", error: result.error };
   await announce();
   return redirect({ href: "/admin/classes", locale: formLocale(form) });
@@ -212,9 +213,11 @@ export async function cancelSessionAction(
   const parsed = cancelSchema.safeParse({
     sessionId: text(form, "sessionId"),
     reason: text(form, "reason"),
+    by: text(form, "by") || undefined,
   });
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error.issues) };
-  const ok = await cancelSession(teacherId, parsed.data.sessionId, parsed.data.reason);
+  const { sessionId, reason, by } = parsed.data;
+  const ok = await cancelSession(teacherId, sessionId, reason, by);
   await changed();
   return ok ? { status: "success" } : { status: "error", error: "not_cancellable" };
 }

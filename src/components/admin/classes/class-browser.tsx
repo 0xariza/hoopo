@@ -34,7 +34,6 @@ export type ClassRow = {
   held: number;
   total: number;
   taken: number;
-  capacity: number;
   attendance: number | null;
   attendanceLabel: string | null;
   owed: number;
@@ -311,7 +310,7 @@ export function ClassBrowser({
                           r.schedule
                         )}
                         {r.total > 0 && DOT + t("list.heldShort", { held: r.held, total: r.total })}
-                        {DOT + t("card.seatsShort", { taken: r.taken, capacity: r.capacity })}
+                        {DOT + t("detail.seats", { count: r.taken })}
                       </span>
                     </span>
                     {r.owedLabel && (

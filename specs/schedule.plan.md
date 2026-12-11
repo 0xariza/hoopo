@@ -92,7 +92,7 @@ cards.
 
 1. Open the Monday "Morning A2" card, press "Cancel", type the reason "I'm unwell", press "Cancel
    session" - expect: the card shows "Cancelled", its title struck through, and the hours drop by 1:30 (to 1:50)
-2. Log in as Sara, open "My schedule" - expect: the Monday session says "Cancelled: “I'm unwell” · not
+2. Log in as Sara, open "My schedule" - expect: the Monday session says "Cancelled by the teacher: “I'm unwell” · not
    charged"
 
 ### 3. Level-check times

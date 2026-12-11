@@ -21,8 +21,18 @@ export const boardMessage = z.discriminatedUnion("t", [
   z.object({ t: z.literal("hello") }),
   z.object({ t: z.literal("add"), page: itemId, item: learnerItem }),
   z.object({ t: z.literal("del"), page: itemId, id: itemId }),
+  // The teacher plays, pauses or moves a listening clip: everyone's copy does the same.
+  z.object({
+    t: z.literal("cue"),
+    page: itemId,
+    id: itemId,
+    playing: z.boolean(),
+    time: z.number().finite().min(0).max(86_400),
+  }),
 ]);
 export type BoardMessage = z.infer<typeof boardMessage>;
+/** Where a listening clip is, and whether it plays. */
+export type Cue = { id: string; playing: boolean; time: number };
 
 /** The items that changed: new or changed ones (`put`) and removed ones (`del`). */
 export type Ops = { put: BoardItem[]; del: string[] };
@@ -49,6 +59,32 @@ export function diffItems(prev: BoardItem[], next: BoardItem[]): Ops | null {
   };
   const out = applyOps(prev, ops);
   return out.length === next.length && out.every((i, k) => i.id === next[k].id) ? ops : null;
+}
+
+/**
+ * A learner's message, as the teacher takes it: the page's items after it, or null when it
+ * changes nothing. A learner adds new items, and changes or takes back only their own
+ * (`authors`: who added each item, kept up to date here).
+ */
+export function learnerChange(
+  items: BoardItem[],
+  msg: Extract<BoardMessage, { t: "add" | "del" }>,
+  from: string,
+  authors: Map<string, string>,
+): BoardItem[] | null {
+  const id = msg.t === "add" ? msg.item.id : msg.id;
+  const theirs = authors.get(id) === from;
+  const known = items.some((i) => i.id === id);
+  if (msg.t === "del") {
+    if (!theirs) return null;
+    authors.delete(id);
+    return items.filter((i) => i.id !== id);
+  }
+  // Moved, resized or retyped: it takes the old one's place.
+  if (known) return theirs ? items.map((i) => (i.id === id ? msg.item : i)) : null;
+  if (items.length >= MAX_ITEMS) return null;
+  authors.set(id, from);
+  return [...items, msg.item];
 }
 
 /** The world box the teacher sees, for learners who follow the teacher's view. */

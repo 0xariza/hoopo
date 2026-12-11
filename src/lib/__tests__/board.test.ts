@@ -31,6 +31,7 @@ import {
   boardMessage,
   diffItems,
   laserTrail,
+  learnerChange,
   parseMessage,
   viewBox,
 } from "../board/live";
@@ -146,6 +147,46 @@ describe("board geometry", () => {
   });
 });
 
+describe("what a learner sends the teacher", () => {
+  const line = (id: string, x = 0) => ({
+    id,
+    kind: "stroke" as const,
+    pts: [[x, 0] as [number, number], [x + 10, 10] as [number, number]],
+    color: "#1b2540",
+    size: 4,
+    op: 1,
+  });
+  const teachers = [line("t")];
+
+  it("adds a learner's new item and remembers who added it", () => {
+    const authors = new Map<string, string>();
+    const out = learnerChange(teachers, { t: "add", page: "p", item: line("a") }, "sara", authors);
+    expect(out?.map((i) => i.id)).toEqual(["t", "a"]);
+    expect(authors.get("a")).toBe("sara");
+  });
+
+  it("puts a learner's changed item in its old place, only when it is theirs", () => {
+    const authors = new Map([["a", "sara"]]);
+    const items = [line("a"), ...teachers];
+    const moved = { t: "add" as const, page: "p", item: line("a", 50) };
+    expect(learnerChange(items, moved, "sara", authors)).toEqual([line("a", 50), line("t")]);
+    expect(learnerChange(items, moved, "ali", authors)).toBeNull();
+    const teachersMoved = { t: "add" as const, page: "p", item: line("t", 50) };
+    expect(learnerChange(items, teachersMoved, "sara", authors)).toBeNull();
+  });
+
+  it("takes back only the learner's own item", () => {
+    const authors = new Map([["a", "sara"]]);
+    const items = [...teachers, line("a")];
+    expect(learnerChange(items, { t: "del", page: "p", id: "t" }, "sara", authors)).toBeNull();
+    expect(learnerChange(items, { t: "del", page: "p", id: "a" }, "ali", authors)).toBeNull();
+    expect(learnerChange(items, { t: "del", page: "p", id: "a" }, "sara", authors)).toEqual(
+      teachers,
+    );
+    expect(authors.has("a")).toBe(false);
+  });
+});
+
 describe("pen lines", () => {
   const stroke = (n: number) => ({
     id: "s",
@@ -238,6 +279,33 @@ describe("board messages", () => {
         JSON.stringify({ t: "add", page: "p1", item: line("x", [0, 0], [1, 1]) }),
       ),
     ).toMatchObject({ t: "add", page: "p1" });
+  });
+
+  it("reads a listening clip's cue, and drops a broken one", () => {
+    const cue = { t: "cue", page: "p1", id: "a", playing: true, time: 12.5 };
+    expect(parseMessage(boardMessage, JSON.stringify(cue))).toEqual(cue);
+    expect(parseMessage(boardMessage, JSON.stringify({ ...cue, time: -1 }))).toBeNull();
+    expect(parseMessage(boardMessage, JSON.stringify({ ...cue, playing: "yes" }))).toBeNull();
+  });
+
+  it("keeps covers and listening clips, and lets a learner send neither a clip", () => {
+    const clip = {
+      id: "a",
+      kind: "audio",
+      fileId: "00000000-0000-4000-8000-000000000001",
+      name: "Unit 3 · track 2",
+      x: 0,
+      y: 0,
+      w: 380,
+      h: 112,
+    };
+    const cover = { ...line("c", [0, 0], [100, 40]), shape: "rect", fill: "solid", cover: "shut" };
+    const page = { ...newPage("p1"), items: [clip, cover] };
+    expect(boardDoc.safeParse({ v: 2, pages: [page] }).success).toBe(true);
+    expect(
+      boardDoc.safeParse({ v: 2, pages: [{ ...page, items: [{ ...clip, name: " " }] }] }).success,
+    ).toBe(false);
+    expect(learnerItem.safeParse(clip).success).toBe(false);
   });
 
   it("reads the teacher's laser dot, and drops a broken one", () => {

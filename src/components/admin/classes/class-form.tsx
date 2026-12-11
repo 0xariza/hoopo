@@ -23,6 +23,8 @@ import { formatClock, parseClock, sessionTimes, weekdayOf, type Weekday } from "
 import { createClassAction, type ClassFormState } from "@/server/classes/actions";
 import type { CefrLevel } from "@/server/classes/classes";
 import { PathEditor, type PathSource } from "../paths/path-editor";
+import { BillingField, BillingSummary, priceLabelKey, type Billing } from "./billing-field";
+import { heading, section, segment } from "./form-styles";
 import { learnerItems, type Candidate } from "./learner-picker-items";
 import { LevelPicker } from "./level-picker";
 import { ScheduleFields } from "./schedule-fields";
@@ -34,7 +36,7 @@ const FIELD_STEP: Record<string, number> = {
   nameEn: 1,
   level: 1,
   type: 1,
-  capacity: 1,
+  billing: 1,
   price: 1,
   description: 1,
   path: 2,
@@ -50,7 +52,7 @@ export type ClassFormDefaults = {
   nameEn: string | null;
   level: CefrLevel;
   type: "private" | "group";
-  capacity: number;
+  billing: Billing;
   sessionCount: number;
   sessionMinutes: number;
   slots: { weekday: Weekday; minutes: number }[];
@@ -62,11 +64,6 @@ export type ClassFormDefaults = {
 };
 
 const initial: ClassFormState = { status: "idle" };
-
-const section = "space-y-5 rounded-card border border-hairline bg-white p-6 sm:p-7";
-const heading = "font-sans text-lg font-extrabold normal-case tracking-normal";
-const segment =
-  "min-h-13 rounded-xl px-3 font-bold leading-tight text-body transition aria-pressed:bg-white aria-pressed:text-ocean aria-pressed:shadow-[0_1px_3px_rgba(7,30,54,.12)]";
 
 /**
  * New class (or the next course of a finished one) in four steps: the class and its tuition, its
@@ -116,7 +113,7 @@ export function ClassForm({
   const [nameEn, setNameEn] = useState(defaults.nameEn ?? "");
   const [level, setLevel] = useState<string>(defaults.level);
   const [type, setType] = useState(defaults.type);
-  const [capacity, setCapacity] = useState(Math.max(2, defaults.capacity));
+  const [billing, setBilling] = useState(defaults.billing);
   const [count, setCount] = useState(String(defaults.sessionCount));
   const [minutes, setMinutes] = useState(String(defaults.sessionMinutes));
   const [slots, setSlots] = useState(
@@ -130,7 +127,6 @@ export function ClassForm({
   const [isPublic, setIsPublic] = useState(defaults.isPublic);
   const [picks, setPicks] = useState(defaults.studentIds);
 
-  const seats = type === "private" ? 1 : capacity;
   const sessionCount = Number(toLatinDigits(count)) || 0;
   const validSlots = slots.flatMap((s) => {
     const m = parseClock(s.time);
@@ -148,7 +144,8 @@ export function ClassForm({
       : [];
   const last = times.at(-1);
   const priceValue = Number(price) || 0;
-  const shownPicks = picks.slice(0, seats);
+  const shownPicks = type === "private" ? picks.slice(0, 1) : picks;
+  const canPick = type === "group" || shownPicks.length === 0;
   const stepBlocked =
     (step === 1 && (nameFa.trim().length < 2 || !(Number(price) > 0))) ||
     (step === 3 && (validSlots.length === 0 || !startOk || sessionCount < 1)) ||
@@ -176,7 +173,6 @@ export function ClassForm({
     <form action={action} noValidate className="space-y-5">
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="type" value={type} />
-      <input type="hidden" name="capacity" value={seats} />
       <input type="hidden" name="sessionCount" value={sessionCount || ""} />
       <input type="hidden" name="slots" value={JSON.stringify(slots)} />
       <input type="hidden" name="price" value={price} />
@@ -263,36 +259,16 @@ export function ClassForm({
               ))}
             </div>
           </fieldset>
-          {type === "group" && (
-            <fieldset>
-              <legend className="mb-1.5 text-sm font-bold text-ocean">{t("form.capacity")}</legend>
-              <div className="grid grid-cols-3 gap-1 rounded-2xl bg-mist p-1">
-                {[2, 3, 4].map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-pressed={capacity === c}
-                    onClick={() => setCapacity(c)}
-                    className={segment}
-                  >
-                    {t("form.capacityOption", { count: n(c) })}
-                  </button>
-                ))}
-              </div>
-              {err("capacity") && (
-                <p className="mt-1.5 text-sm font-medium text-red-700">{err("capacity")}</p>
-              )}
-            </fieldset>
-          )}
         </section>
 
         <section aria-labelledby="sec-price" className={section}>
           <h2 id="sec-price" className={heading}>
             {t("form.sectionPrice")}
           </h2>
+          <BillingField type={type} value={billing} onChange={setBilling} segment={segment} />
           <div className="space-y-1.5">
             <label htmlFor="price" className="block text-sm font-bold text-ocean">
-              {type === "private" ? t("form.pricePrivate") : t("form.priceGroup")}
+              {t(priceLabelKey(type, billing))}
             </label>
             <div className="flex h-12 items-center overflow-hidden rounded-2xl border-[1.5px] border-line bg-white focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/15">
               <input
@@ -313,14 +289,18 @@ export function ClassForm({
             <p className={`text-sm ${err("price") ? "font-medium text-red-700" : "text-body/80"}`}>
               {err("price") ??
                 (priceValue > 0 &&
-                  (type === "private"
-                    ? t("form.priceHintPrivate", {
-                        count: n(sessionCount),
-                        total: formatToman(priceValue * sessionCount, locale),
-                      })
-                    : t("form.priceHintGroup", { count: n(sessionCount) })))}
+                  (type === "group" && billing === "course"
+                    ? t("form.priceHintGroup", { count: n(sessionCount) })
+                    : t(
+                        type === "private" ? "form.priceHintPrivate" : "form.priceHintGroupSession",
+                        {
+                          count: n(sessionCount),
+                          total: formatToman(priceValue * sessionCount, locale),
+                        },
+                      )))}
             </p>
           </div>
+          <BillingSummary type={type} billing={billing} />
         </section>
 
         <section aria-labelledby="sec-display" className={section}>
@@ -394,7 +374,7 @@ export function ClassForm({
               {t("form.sectionLearners")}
             </h2>
             <strong className="text-ocean">
-              {t("form.learnersCount", { count: n(shownPicks.length), capacity: n(seats) })}
+              {t("form.learnersCount", { count: shownPicks.length })}
             </strong>
           </div>
           {shownPicks.length > 0 && (
@@ -422,7 +402,7 @@ export function ClassForm({
               })}
             </ul>
           )}
-          {shownPicks.length < seats ? (
+          {canPick ? (
             <Combobox
               label={t("form.learnersSearch")}
               labelHidden
@@ -440,8 +420,7 @@ export function ClassForm({
           <p
             className={`text-sm ${err("studentIds") ? "font-medium text-red-700" : "text-body/80"}`}
           >
-            {err("studentIds") ??
-              (shownPicks.length < seats ? t("form.learnersHint") : t("form.learnersFull"))}
+            {err("studentIds") ?? (canPick ? t("form.learnersHint") : t("form.learnersFull"))}
           </p>
         </section>
       </div>

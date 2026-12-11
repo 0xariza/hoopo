@@ -65,7 +65,6 @@ export async function ClassList({
       held: x?.sessions.held ?? 0,
       total: x?.sessions.total ?? 0,
       taken: c.taken,
-      capacity: c.capacity,
       attendance: x?.attendance ?? null,
       attendanceLabel: x?.attendance == null ? null : percent.format(x.attendance),
       owed: x?.owed ?? 0,

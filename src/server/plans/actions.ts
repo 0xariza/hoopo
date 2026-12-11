@@ -129,7 +129,7 @@ export async function savePlanAction(id: string, doc: unknown): Promise<Result> 
   return (await savePlan(teacherId, target.data, parsed.data)) ? { ok: true } : fail("notFound");
 }
 
-/** One page image (a photo, or a PDF page the browser rendered) for a plan. */
+/** One page image (a photo, or a PDF page the browser rendered) or listening clip for a plan. */
 export async function uploadPlanImageAction(
   id: string,
   form: FormData,
@@ -140,7 +140,7 @@ export async function uploadPlanImageAction(
     return fail("notFound");
   const uploads = uploadedFiles(form, "file").slice(0, 1);
   if (!uploads.length) return fail("invalid");
-  if (!uploads[0].type.startsWith("image/")) return fail("file_type");
+  if (!/^(image|audio)\//.test(uploads[0].type)) return fail("file_type");
   const error = checkUploads(uploads);
   if (error) return fail(error);
   // A plan's image is read by the teacher who uploaded it; copied into a session, by its learners.

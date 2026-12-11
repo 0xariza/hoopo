@@ -97,7 +97,7 @@ describe("roomFor", () => {
     const { mona, first } = await setup();
     expect(await roomFor(mona, first.id, at("07:50"))).toMatchObject({
       ok: true,
-      room: { role: "teacher", name: "Mona", capacity: 3 },
+      room: { role: "teacher", name: "Mona", capacity: 1 },
     });
   });
 

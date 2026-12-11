@@ -22,7 +22,7 @@ describe("weekSchedule", () => {
         nameEn: "",
         level: "B1",
         type: "private",
-        capacity: "1",
+        billing: "session",
         sessionCount: "3",
         sessionMinutes: "60",
         slots: JSON.stringify([

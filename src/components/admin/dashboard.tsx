@@ -1,6 +1,5 @@
 import {
   ArrowUpRight,
-  Armchair,
   CalendarCheck,
   CaretRight,
   CheckCircle,
@@ -734,11 +733,9 @@ export async function TodayTimeline({
 /** Level checks visitors booked, soonest first, with a call button. */
 export async function BookedLevelChecks({
   booked,
-  freeSeats,
   now,
 }: {
   booked: (UpcomingSlot & { lead: NonNullable<UpcomingSlot["lead"]> })[];
-  freeSeats: number;
   now: Date;
 }) {
   const [t, levels, locale] = await Promise.all([
@@ -792,12 +789,6 @@ export async function BookedLevelChecks({
             );
           })}
         </ul>
-      )}
-      {freeSeats > 0 && (
-        <p className="mt-2 flex items-center gap-2 text-xs">
-          <Armchair aria-hidden size={16} />
-          {t("freeSeats", { count: freeSeats })}
-        </p>
       )}
       <Link
         href="/admin/schedule"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Page } from "../board/scene";
-import { folderPath, freshPages, imageFiles } from "../plans";
+import { folderPath, freshPages, pageFiles } from "../plans";
 
 describe("lesson plans", () => {
   const f = (id: string, parentId: string | null) => ({ id, parentId });
@@ -14,7 +14,7 @@ describe("lesson plans", () => {
     expect(folderPath([f("a", "b"), f("b", "a")], "a").map((p) => p.id)).toEqual(["b", "a"]);
   });
 
-  it("renews page ids and finds the images", () => {
+  it("renews page ids and finds the uploaded files", () => {
     let n = 0;
     const pages: Page[] = [
       {
@@ -25,12 +25,15 @@ describe("lesson plans", () => {
       {
         id: "q",
         frames: [],
-        items: [{ id: "j", kind: "image", fileId: "f1", x: 0, y: 0, w: 1, h: 1 }],
+        items: [
+          { id: "j", kind: "image", fileId: "f1", x: 0, y: 0, w: 1, h: 1 },
+          { id: "k", kind: "audio", fileId: "f2", name: "Track 1", x: 0, y: 0, w: 1, h: 1 },
+        ],
       },
     ];
     const fresh = freshPages(pages, () => `new${++n}`);
     expect(fresh.map((p) => p.id)).toEqual(["new1", "new2"]);
     expect(fresh[0].items).toBe(pages[0].items);
-    expect(imageFiles(pages)).toEqual(["f1"]);
+    expect(pageFiles(pages)).toEqual(["f1", "f2"]);
   });
 });

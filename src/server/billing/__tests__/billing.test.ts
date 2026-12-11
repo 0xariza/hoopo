@@ -25,7 +25,7 @@ import {
   addAdjustment,
   chargeableSessions,
   creditBalance,
-  draftMonthly,
+  draftSessions,
   issueInvoices,
   setExempt,
   voidInvoice,
@@ -71,6 +71,7 @@ async function makeClass(
   studentIds: string[],
   price = "650000",
   time = "08:00",
+  billing: "session" | "course" = type === "private" ? "session" : "course",
 ) {
   const made = await createClass(
     newClassSchema.parse({
@@ -78,7 +79,7 @@ async function makeClass(
       nameEn: "",
       level: "A2",
       type,
-      capacity: type === "private" ? "1" : "4",
+      billing,
       sessionCount: type === "private" ? "10" : "12",
       sessionMinutes: "60",
       // Saturday + Sunday: 24 Oct..21 Nov are Aban 1405 (the 9th session is Aban 30), the 10th is 1 Azar.
@@ -125,12 +126,12 @@ async function monthOfSessions() {
   ] as const;
   for (const [i, m] of marks.entries()) {
     if (m) await hold(list[i].id, sara, m);
-    else expect(await cancelSession(teacherId, list[i].id, null, created)).toBe(true);
+    else expect(await cancelSession(teacherId, list[i].id, null, "teacher", created)).toBe(true);
   }
   return { sara, classId, list };
 }
 
-describe("monthly invoices for a private class", () => {
+describe("per-session invoices for a private class", () => {
   it("charges held sessions at the price of their day; absences count, excused and cancelled do not", async () => {
     const { sara, classId } = await monthOfSessions();
     // 650,000 until 7 Nov, then 700,000: 8 Nov is the first session at the new price.
@@ -138,23 +139,51 @@ describe("monthly invoices for a private class", () => {
       await addPrice(teacherId, { classId, price: 700_000, effectiveFrom: "2026-11-08" }),
     ).toEqual({ ok: true });
 
-    const id = await draftMonthly(teacherId, classId, sara, "1405-08", later);
+    const id = await draftSessions(teacherId, classId, sara, later);
     expect(id).not.toBeNull();
     const [row] = await listInvoiceRows(teacherId, later);
-    // 24, 25, 31 Oct (the last an absence) and 7 Nov at 650k; 8, 14 and 21 Nov at 700k.
-    expect(row).toMatchObject({ status: "draft", total: 4 * 650_000 + 3 * 700_000, paid: 0 });
-    // The 22 Nov session (1 Azar) belongs to next month.
+    // 24, 25, 31 Oct (the last an absence) and 7 Nov at 650k; 8, 14, 21 and 22 Nov at 700k.
+    expect(row).toMatchObject({
+      kind: "sessions",
+      period: null,
+      status: "draft",
+      total: 4 * 650_000 + 4 * 700_000,
+      paid: 0,
+    });
     const detail = await invoiceDetail(id!, { teacherId }, later);
-    expect(detail!.lines).toHaveLength(7);
+    expect(detail!.lines).toHaveLength(8);
     expect(detail!.skipped.map((s) => s.why).sort()).toEqual(["cancelled", "excused"]);
   });
 
-  it("is idempotent: a month is drafted once and a session is billed once", async () => {
+  it("a learner's first cancel of the month is free, the next is charged; a teacher's never", async () => {
+    const sara = await learner("+989130000001", "سارا");
+    const { classId, list } = await makeClass("private", [sara]);
+    // All in Aban: 24 Oct by the teacher, 25 Oct and 31 Oct by Sara, 1 Nov held.
+    expect(await cancelSession(teacherId, list[0].id, null, "teacher", created)).toBe(true);
+    expect(await cancelSession(teacherId, list[1].id, "exam", "learner", created)).toBe(true);
+    expect(await cancelSession(teacherId, list[2].id, null, "learner", created)).toBe(true);
+    await hold(list[3].id, sara, "present");
+    const rows = await chargeableSessions(db, classId, sara);
+    expect(rows.map((r) => r.id)).toEqual([list[2].id, list[3].id]);
+    const id = await draftSessions(teacherId, classId, sara, later);
+    const detail = await invoiceDetail(id!, { teacherId }, later);
+    expect(detail!.skipped.map((s) => s.why)).toEqual(["cancelled", "learnerFree"]);
+  });
+
+  it("a group session is always the teacher's cancel", async () => {
+    const sara = await learner("+989130000001", "سارا");
+    const { list } = await makeClass("group", [sara]);
+    expect(await cancelSession(teacherId, list[0].id, null, "learner", created)).toBe(true);
+    const [row] = await db.select().from(sessions).where(eq(sessions.id, list[0].id));
+    expect(row.cancelledBy).toBe("teacher");
+  });
+
+  it("is idempotent: a session is billed once", async () => {
     const { sara, classId } = await monthOfSessions();
-    expect(await draftMonthly(teacherId, classId, sara, "1405-08", later)).not.toBeNull();
-    expect(await draftMonthly(teacherId, classId, sara, "1405-08", later)).toBeNull();
-    expect(await db.select().from(billedSessions)).toHaveLength(7);
-    expect(await chargeableSessions(db, classId, sara, "1405-08")).toHaveLength(0);
+    expect(await draftSessions(teacherId, classId, sara, later)).not.toBeNull();
+    expect(await draftSessions(teacherId, classId, sara, later)).toBeNull();
+    expect(await db.select().from(billedSessions)).toHaveLength(8);
+    expect(await chargeableSessions(db, classId, sara)).toHaveLength(0);
   });
 
   it("does not charge sessions before the learner joined", async () => {
@@ -164,40 +193,39 @@ describe("monthly invoices for a private class", () => {
       expect(await markHeld(teacherId, list[i].id, {}, later)).toEqual({ ok: true });
     await db.insert(enrollments).values({ classId, studentId: sara, startedAt: list[2].startsAt });
     for (const i of [2, 3]) await hold(list[i].id, sara, "present");
-    const rows = await chargeableSessions(db, classId, sara, "1405-08");
+    const rows = await chargeableSessions(db, classId, sara);
     expect(rows.map((r) => r.id)).toEqual([list[2].id, list[3].id]);
   });
 
   it("'Don't charge' removes a session; charging it again puts it back", async () => {
     const { sara, classId, list } = await monthOfSessions();
-    const id = (await draftMonthly(teacherId, classId, sara, "1405-08", later))!;
+    const id = (await draftSessions(teacherId, classId, sara, later))!;
     expect(await setExempt(teacherId, id, list[1].id, true)).toEqual({ ok: true });
-    expect((await listInvoiceRows(teacherId, later))[0].total).toBe(6 * 650_000);
-    expect(await setExempt(teacherId, id, list[1].id, false)).toEqual({ ok: true });
     expect((await listInvoiceRows(teacherId, later))[0].total).toBe(7 * 650_000);
+    expect(await setExempt(teacherId, id, list[1].id, false)).toEqual({ ok: true });
+    expect((await listInvoiceRows(teacherId, later))[0].total).toBe(8 * 650_000);
   });
 
-  it("a voided invoice frees its sessions into the next month's draft", async () => {
+  it("a voided invoice frees its sessions for a new draft", async () => {
     const { sara, classId } = await monthOfSessions();
-    const first = (await draftMonthly(teacherId, classId, sara, "1405-08", later))!;
+    const first = (await draftSessions(teacherId, classId, sara, later))!;
     expect(await voidInvoice(teacherId, first)).toEqual({ ok: true });
-    expect(await draftMonthly(teacherId, classId, sara, "1405-08", later)).toBeNull();
-    const next = (await draftMonthly(teacherId, classId, sara, "1405-09", later))!;
+    const next = (await draftSessions(teacherId, classId, sara, later))!;
     const detail = await invoiceDetail(next, { teacherId }, later);
     expect(detail!.lines).toHaveLength(8);
   });
 
   it("adjustments change the total, discounts included", async () => {
     const { sara, classId } = await monthOfSessions();
-    const id = (await draftMonthly(teacherId, classId, sara, "1405-08", later))!;
+    const id = (await draftSessions(teacherId, classId, sara, later))!;
     await addAdjustment(teacherId, { invoiceId: id, description: "book", amount: 200_000 });
     await addAdjustment(teacherId, { invoiceId: id, description: "discount", amount: -50_000 });
-    expect((await listInvoiceRows(teacherId, later))[0].total).toBe(7 * 650_000 + 150_000);
+    expect((await listInvoiceRows(teacherId, later))[0].total).toBe(8 * 650_000 + 150_000);
   });
 
   it("other teachers can't see or change it", async () => {
     const { sara, classId } = await monthOfSessions();
-    const id = (await draftMonthly(teacherId, classId, sara, "1405-08", later))!;
+    const id = (await draftSessions(teacherId, classId, sara, later))!;
     const other = await createUser(db, { phone: "+989120000009", role: "teacher" });
     const otherId = (await createTeacher(db, other.id)).id;
     expect(await invoiceDetail(id, { teacherId: otherId }, later)).toBeNull();
@@ -209,9 +237,9 @@ describe("monthly invoices for a private class", () => {
 describe("payments and credit", () => {
   async function issued() {
     const { sara, classId } = await monthOfSessions();
-    const id = (await draftMonthly(teacherId, classId, sara, "1405-08", later))!;
+    const id = (await draftSessions(teacherId, classId, sara, later))!;
     await issueInvoices(teacherId, [id], later);
-    return { sara, id, total: 7 * 650_000 };
+    return { sara, id, total: 8 * 650_000 };
   }
   const pay = (studentId: string, invoiceId: string | undefined, amount: number) =>
     recordPayment(teacherId, {
@@ -240,7 +268,7 @@ describe("payments and credit", () => {
     expect(await creditBalance(db, sara)).toBe(300_000);
     const [{ classId }] = await db.select({ classId: invoices.classId }).from(invoices);
     await voidInvoice(teacherId, id);
-    const next = (await draftMonthly(teacherId, classId, sara, "1405-09", later))!;
+    const next = (await draftSessions(teacherId, classId, sara, later))!;
     expect((await invoiceDetail(next, { teacherId }, later))!.row.total).toBe(
       8 * 650_000 - 300_000,
     );
@@ -257,7 +285,7 @@ describe("payments and credit", () => {
 
   it("a draft can't be paid", async () => {
     const { sara, classId } = await monthOfSessions();
-    const id = (await draftMonthly(teacherId, classId, sara, "1405-08", later))!;
+    const id = (await draftSessions(teacherId, classId, sara, later))!;
     expect(await pay(sara, id, 1000)).toEqual({ ok: false, error: "draft" });
   });
 
@@ -271,7 +299,7 @@ describe("payments and credit", () => {
 describe("receipts", () => {
   async function pending() {
     const { sara, classId } = await monthOfSessions();
-    const id = (await draftMonthly(teacherId, classId, sara, "1405-08", later))!;
+    const id = (await draftSessions(teacherId, classId, sara, later))!;
     await issueInvoices(teacherId, [id], later);
     const [student] = await db.select().from(students).where(eq(students.id, sara));
     const [file] = await db
@@ -331,6 +359,27 @@ describe("group courses and moves", () => {
     expect(rows[0].dueOn).toBe("2026-10-21");
   });
 
+  it("a per-session group bills each learner for their own sessions, nothing on joining", async () => {
+    const [a, b] = [await learner("+989130000001", "علی"), await learner("+989130000002", "سارا")];
+    const { classId, list } = await makeClass("group", [a, b], "300000", "08:00", "session");
+    expect(await listInvoiceRows(teacherId, later)).toEqual([]);
+    await markHeld(teacherId, list[0].id, { [a]: "present", [b]: "present" }, later);
+    await markHeld(teacherId, list[1].id, { [a]: "present", [b]: "absent" }, later);
+    await markHeld(teacherId, list[2].id, { [a]: "excused", [b]: "present" }, later);
+    // The teacher bills both now; the class still has sessions to come.
+    for (const id of [a, b])
+      expect(await draftSessions(teacherId, classId, id, later)).not.toBeNull();
+    const rows = await listInvoiceRows(teacherId, later);
+    const total = (id: string) => rows.find((r) => r.studentId === id)?.total;
+    expect(rows.map((r) => [r.kind, r.period, r.classId])).toEqual([
+      ["sessions", null, classId],
+      ["sessions", null, classId],
+    ]);
+    // Absences are charged, "Teacher cancel" (excused) is not.
+    expect(total(a)).toBe(2 * 300_000);
+    expect(total(b)).toBe(3 * 300_000);
+  });
+
   it("moving credits the unused share and takes it off the new class's fee", async () => {
     const ali = await learner("+989130000001", "علی");
     const from = await makeClass("group", [ali], "6500000");
@@ -361,19 +410,35 @@ describe("group courses and moves", () => {
 });
 
 describe("the sweep", () => {
-  it("drafts last month's invoices once, even if run twice", async () => {
-    await monthOfSessions();
+  it("waits for the class's last session, then drafts once, even if run twice", async () => {
+    const sara = await learner("+989130000001", "سارا");
+    const { list } = await makeClass("private", [sara]);
+    for (const s of list.slice(0, 9)) await hold(s.id, sara, "present");
+    await runBillingSweep(teacherId, later);
+    expect(await listInvoiceRows(teacherId, later)).toEqual([]);
+    await hold(list[9].id, sara, "present");
     await runBillingSweep(teacherId, later);
     await runBillingSweep(teacherId, later);
     const rows = await listInvoiceRows(teacherId, later);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: "draft", period: "1405-08" });
-    expect(await db.select().from(attendance)).toHaveLength(9);
+    expect(rows[0]).toMatchObject({ kind: "sessions", status: "draft", total: 10 * 650_000 });
+    expect(await db.select().from(attendance)).toHaveLength(10);
+  });
+
+  it("bills what a learner who left didn't pay yet, and leaves a voided invoice to the teacher", async () => {
+    const { sara, classId } = await monthOfSessions();
+    const id = (await draftSessions(teacherId, classId, sara, later))!;
+    await runBillingSweep(teacherId, later);
+    expect(await listInvoiceRows(teacherId, later)).toHaveLength(1);
+    expect(await voidInvoice(teacherId, id)).toEqual({ ok: true });
+    await runBillingSweep(teacherId, later);
+    const rows = await listInvoiceRows(teacherId, later);
+    expect(rows.map((r) => r.status)).toEqual(["void"]);
   });
 
   it("sends each reminder once", async () => {
     const { sara, classId } = await monthOfSessions();
-    const id = (await draftMonthly(teacherId, classId, sara, "1405-08", later))!;
+    const id = (await draftSessions(teacherId, classId, sara, later))!;
     await issueInvoices(teacherId, [id], later); // due 8 Dec
     const overdue = fromTehranTime("2026-12-20", "10:00");
     await runBillingSweep(teacherId, overdue);
@@ -383,7 +448,7 @@ describe("the sweep", () => {
     expect(sms[0].status).toBe("logged");
   });
 
-  it("the daily job runs it for every teacher, once per month", async () => {
+  it("the daily job runs it for every teacher, once", async () => {
     await monthOfSessions();
     const other = await createUser(db, { phone: "+989120000002", role: "teacher" });
     await createTeacher(db, other.id);
@@ -391,6 +456,6 @@ describe("the sweep", () => {
     await runBillingSweepForAll(later);
     const rows = await db.select().from(invoices);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ teacherId, status: "draft", period: "1405-08" });
+    expect(rows[0]).toMatchObject({ teacherId, status: "draft", kind: "sessions" });
   });
 });

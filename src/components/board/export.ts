@@ -17,7 +17,8 @@ import { DEFAULT_PAPER, drawPaper, isDark, shownInk } from "@/lib/board/paper";
 import { FONT_FAMILY, letterSpacing, lineHeight, padOf, styleOf, weightOf } from "@/lib/board/text";
 import { pdfFromJpegs, type PdfPage } from "@/lib/board/pdf";
 import { loadFont } from "./fonts";
-import type { BoardItem, Frame, NoteItem, Paper, Scene } from "@/lib/board/scene";
+import { TAPE_OPEN } from "@/lib/board/scene";
+import type { AudioItem, BoardItem, Frame, NoteItem, Paper, Scene } from "@/lib/board/scene";
 
 /** The longest side of a picture: iPad Safari refuses bigger canvases. */
 const MAX_SIDE = 4096;
@@ -122,6 +123,15 @@ function draw(scene: Scene, pictures: Pictures, box: Box, maxSide: number) {
       return;
     }
     if (i.kind === "note") return placed(ctx, i, () => note(ctx, i, font, paper));
+    if (i.kind === "audio") return placed(ctx, i, () => clip(ctx, i, font));
+    // Tape prints as it shows: solid, or see-through once opened.
+    if (i.kind === "shape" && i.cover)
+      return placed(ctx, i, () => {
+        ctx.globalAlpha = i.cover === "open" ? TAPE_OPEN : 1;
+        ctx.fillStyle = shownInk(i.color, paper);
+        ctx.fill(new Path2D(pathOf(i)));
+        ctx.globalAlpha = 1;
+      });
     placed(ctx, i, () => {
       const color = shownInk(i.color, paper),
         path = new Path2D(pathOf(i));
@@ -143,6 +153,23 @@ function draw(scene: Scene, pictures: Pictures, box: Box, maxSide: number) {
     });
   });
   return canvas;
+}
+
+/** A listening clip on paper: its card and name. */
+function clip(ctx: CanvasRenderingContext2D, i: AudioItem, font: string) {
+  ctx.beginPath();
+  ctx.roundRect(i.x, i.y, i.w, i.h, 16);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "#d6dbe8";
+  ctx.stroke();
+  ctx.font = `600 18px ${font}`;
+  ctx.fillStyle = NAVY;
+  ctx.textBaseline = "middle";
+  ctx.direction = RTL.test(i.name) ? "rtl" : "ltr";
+  ctx.textAlign = "left";
+  ctx.fillText(`\u266A ${i.name}`, i.x + 16, i.y + i.h / 2, i.w - 32);
 }
 
 /** Draws with the item's own move, rotation and scale around the centre of its box. */

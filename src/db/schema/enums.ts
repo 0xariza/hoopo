@@ -22,8 +22,12 @@ export const levelGuessEnum = pgEnum("level_guess", [
 ]);
 export const cefrLevelEnum = pgEnum("cefr_level", ["A1", "A2", "B1", "B2", "C1", "C2"]);
 export const classTypeEnum = pgEnum("class_type", ["private", "group"]);
+/** How a class is paid: per held session (invoiced monthly) or the whole course upfront. */
+export const classBillingEnum = pgEnum("class_billing", ["session", "course"]);
 export const sessionKindEnum = pgEnum("session_kind", ["class", "makeup"]);
 export const sessionStatusEnum = pgEnum("session_status", ["scheduled", "held", "cancelled"]);
+/** Who called a session off. Only a private class's learner can be the one; see PLAN billing. */
+export const cancelledByEnum = pgEnum("cancelled_by", ["teacher", "learner"]);
 export const enrollmentStatusEnum = pgEnum("enrollment_status", ["active", "ended"]);
 export const attendanceStatusEnum = pgEnum("attendance_status", ["present", "absent", "excused"]);
 export const attendanceEventEnum = pgEnum("attendance_event", ["joined", "left"]);

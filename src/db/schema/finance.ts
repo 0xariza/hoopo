@@ -21,7 +21,7 @@ import { files } from "./homework";
 import { students, teachers } from "./identity";
 
 /** All money below is integer Toman. */
-export const invoiceKindEnum = pgEnum("invoice_kind", ["monthly", "course"]);
+export const invoiceKindEnum = pgEnum("invoice_kind", ["monthly", "course", "sessions"]);
 export const invoiceStatusEnum = pgEnum("invoice_status", ["draft", "issued", "void"]);
 export const invoiceLineKindEnum = pgEnum("invoice_line_kind", [
   "session",

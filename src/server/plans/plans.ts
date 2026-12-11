@@ -11,7 +11,7 @@ import {
   teachers,
 } from "@/db/schema";
 import { emptyBoard, storedBoard, type BoardDoc } from "@/lib/board/scene";
-import { folderPath, freshPages, imageFiles, type Cover, type PlanLabel } from "@/lib/plans";
+import { folderPath, freshPages, pageFiles, type Cover, type PlanLabel } from "@/lib/plans";
 
 /** The top level when null. */
 type FolderId = string | null;
@@ -224,14 +224,14 @@ export async function planPagesForSession(teacherId: string, sessionId: string, 
   const found = userId && (await teacherPlan(teacherId, planId));
   if (!found) return null;
   const pages = freshPages(found.doc.pages, randomUUID);
-  const images = imageFiles(pages);
+  const uploads = pageFiles(pages);
   await db.transaction(async (tx) => {
     // Only the teacher's own uploads, so a plan can't open someone else's file to learners.
-    const own = images.length
+    const own = uploads.length
       ? await tx
           .select({ id: files.id })
           .from(files)
-          .where(and(inArray(files.id, images), eq(files.ownerUserId, userId)))
+          .where(and(inArray(files.id, uploads), eq(files.ownerUserId, userId)))
       : [];
     if (own.length)
       await tx

@@ -13,7 +13,7 @@ type Context = {
   studentId: string;
   phone: string;
   brand: string;
-  kind: "monthly" | "course";
+  kind: "monthly" | "course" | "sessions";
   period: string | null;
   shortCode: string;
   dueOn: string | null;
@@ -46,7 +46,11 @@ async function context(invoiceId: string): Promise<Context | null> {
 
 const link = (c: Context) => `${process.env.APP_URL ?? "https://hoopo.ir"}/b/${c.shortCode}`;
 const what = (c: Context) =>
-  c.period ? `صورتحساب ${jalaliMonthLabel(c.period, "fa")}` : "شهریه‌ی دوره";
+  c.period
+    ? `صورتحساب ${jalaliMonthLabel(c.period, "fa")}`
+    : c.kind === "sessions"
+      ? "صورتحساب جلسه‌ها"
+      : "شهریه‌ی دوره";
 const due = (c: Context) =>
   formatDate(fromTehranTime(c.dueOn!, "12:00"), "fa", { weekday: false, year: false });
 

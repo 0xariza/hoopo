@@ -1,6 +1,6 @@
-import { TokenVerifier } from "livekit-server-sdk";
-import { beforeAll, describe, expect, it } from "vitest";
-import { joinToken } from "../livekit";
+import { RoomServiceClient, TokenVerifier, TrackSource } from "livekit-server-sdk";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { joinToken, setScreenShare } from "../livekit";
 import type { RoomInfo } from "../room";
 
 beforeAll(() => {
@@ -60,5 +60,38 @@ describe("joinToken", () => {
     expect(claims.attributes).toEqual({ role: "teacher" });
     expect(claims.video?.roomAdmin).toBe(true);
     expect(claims.video?.canPublishSources).toContain("screen_share");
+  });
+});
+
+describe("setScreenShare", () => {
+  it("adds the screen to a learner's rights and takes it back, keeping the rest", async () => {
+    const update = vi
+      .spyOn(RoomServiceClient.prototype, "updateParticipant")
+      .mockResolvedValue({} as never);
+    await setScreenShare("s1", "user-1", true);
+    await setScreenShare("s1", "user-1", false);
+    const keep = {
+      canSubscribe: true,
+      canPublish: true,
+      canPublishData: true,
+      canUpdateMetadata: true,
+    };
+    expect(update).toHaveBeenNthCalledWith(1, "s_s1", "user-1", {
+      attributes: { share: "1" },
+      permission: {
+        ...keep,
+        canPublishSources: [
+          TrackSource.CAMERA,
+          TrackSource.MICROPHONE,
+          TrackSource.SCREEN_SHARE,
+          TrackSource.SCREEN_SHARE_AUDIO,
+        ],
+      },
+    });
+    expect(update).toHaveBeenNthCalledWith(2, "s_s1", "user-1", {
+      attributes: { share: "" },
+      permission: { ...keep, canPublishSources: [TrackSource.CAMERA, TrackSource.MICROPHONE] },
+    });
+    update.mockRestore();
   });
 });

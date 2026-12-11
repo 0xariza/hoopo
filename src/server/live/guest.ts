@@ -3,7 +3,13 @@ import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { classes, sessions, teachers } from "@/db/schema";
 import { roomWindow } from "@/lib/room-window";
-import { roomName, TEACHER_LATE_MINUTES, type RoomError, type RoomInfo } from "./room";
+import {
+  learnerCount,
+  roomName,
+  TEACHER_LATE_MINUTES,
+  type RoomError,
+  type RoomInfo,
+} from "./room";
 
 /** A guest's LiveKit identity: never a user id, so attendance and billing never see them. */
 export const newGuestIdentity = () => `guest_${randomBytes(12).toString("base64url")}`;
@@ -65,7 +71,7 @@ export async function guestRoom(code: string, now = new Date()): Promise<GuestAc
       nameFa: classes.nameFa,
       nameEn: classes.nameEn,
       level: classes.level,
-      capacity: classes.capacity,
+      capacity: learnerCount,
       teacherUserId: teachers.userId,
     })
     .from(sessions)

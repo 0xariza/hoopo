@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   classes,
@@ -10,6 +10,11 @@ import {
   teachers,
 } from "@/db/schema";
 import type { CefrLevel } from "../classes/classes";
+
+/** The class's active learners plus a make-up's invited ones: what the room is sized for. */
+export const learnerCount = sql<number>`(
+  (select count(*)::int from ${enrollments} e where e.class_id = ${sessions.classId} and e.status = 'active')
+  + (select count(*)::int from ${sessionParticipants} p where p.session_id = ${sessions.id}))`;
 import type { SessionUser } from "../auth/sessions";
 import { isStudent, isTeacher } from "../auth/policy";
 import {
@@ -39,7 +44,7 @@ export type RoomInfo = {
   nameEn: string | null;
   level: CefrLevel;
   kind: "class" | "makeup";
-  /** The class's places (the room holds these plus Mona). */
+  /** The session's learners (the room holds these plus Mona and spares). */
   capacity: number;
   startsAt: Date;
   endsAt: Date;
@@ -111,7 +116,7 @@ export async function roomFor(
       nameFa: classes.nameFa,
       nameEn: classes.nameEn,
       level: classes.level,
-      capacity: classes.capacity,
+      capacity: learnerCount,
       teacherUserId: teachers.userId,
     })
     .from(sessions)

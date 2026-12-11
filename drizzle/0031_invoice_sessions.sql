@@ -1,0 +1,1 @@
+ALTER TYPE "public"."invoice_kind" ADD VALUE 'sessions';

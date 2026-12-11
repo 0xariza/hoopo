@@ -70,7 +70,9 @@ async function Invoices({
     );
   const shown = rows.filter((r) => inTab[tab](r) && matches(r));
   const what = (r: InvoiceRow) =>
-    r.period ? t("monthly", { month: jalaliMonthLabel(r.period, locale) }) : t("course");
+    r.period
+      ? t("monthly", { month: jalaliMonthLabel(r.period, locale) })
+      : t(r.kind === "sessions" ? "sessions" : "course");
   const draft = tab === "draft";
 
   const list = (

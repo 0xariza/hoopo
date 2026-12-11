@@ -12,6 +12,7 @@ import {
   classes,
 } from "@/db/schema";
 import { jalaliMonthKey } from "@/lib/format";
+import { freeLearnerCancels } from "@/lib/learner-cancels";
 import { listInvoiceRows, type InvoiceRow } from "./reports";
 
 export type LineView = {
@@ -23,11 +24,11 @@ export type LineView = {
   startsAt: Date | null;
 };
 
-/** A monthly invoice's session that is not charged, and why. */
+/** A session in the span of a per-session invoice that is not charged, and why. */
 export type SkippedSession = {
   id: string;
   startsAt: Date;
-  why: "cancelled" | "excused" | "exempt";
+  why: "cancelled" | "learnerFree" | "excused" | "exempt";
 };
 
 export type InvoiceDetail = {
@@ -70,6 +71,7 @@ export async function invoiceDetail(
       shortCode: invoices.shortCode,
       price: classes.priceToman,
       period: invoices.period,
+      kind: invoices.kind,
     })
     .from(invoices)
     .innerJoin(classes, eq(classes.id, invoices.classId))
@@ -124,12 +126,18 @@ export async function invoiceDetail(
     db.select().from(paymentSettings).where(eq(paymentSettings.teacherId, head.teacherId)),
   ]);
 
-  // Month sessions that aren't on the invoice: the teacher sees why, to be able to charge them.
+  // Sessions the invoice covers (its month, or up to its last line) that aren't on it: the
+  // teacher sees why, to be able to charge them.
   const charged = new Set(lines.map((l) => l.sessionId));
   const skipped: SkippedSession[] = [];
-  if (head.period && "teacherId" in owner) {
+  if (head.kind !== "course" && "teacherId" in owner) {
     const held = await db
-      .select({ id: sessions.id, startsAt: sessions.startsAt, status: sessions.status })
+      .select({
+        id: sessions.id,
+        startsAt: sessions.startsAt,
+        status: sessions.status,
+        cancelledBy: sessions.cancelledBy,
+      })
       .from(sessions)
       .where(eq(sessions.classId, head.classId))
       .orderBy(asc(sessions.startsAt));
@@ -145,11 +153,21 @@ export async function invoiceDetail(
     ]);
     const excusedIds = new Set(excused.map((e) => e.id));
     const exemptIds = new Set(exempt.map((e) => e.id));
+    const free = freeLearnerCancels(held);
+    const span = held.filter((s) => charged.has(s.id)).map((s) => s.startsAt.getTime());
+    const covers = (s: { startsAt: Date }) =>
+      head.period
+        ? jalaliMonthKey(s.startsAt) === head.period
+        : s.startsAt.getTime() <= Math.max(...span);
     for (const s of held) {
-      if (charged.has(s.id) || jalaliMonthKey(s.startsAt) !== head.period) continue;
+      if (charged.has(s.id) || !covers(s)) continue;
       if (exemptIds.has(s.id)) skipped.push({ id: s.id, startsAt: s.startsAt, why: "exempt" });
       else if (s.status === "cancelled")
-        skipped.push({ id: s.id, startsAt: s.startsAt, why: "cancelled" });
+        skipped.push({
+          id: s.id,
+          startsAt: s.startsAt,
+          why: free.has(s.id) ? "learnerFree" : "cancelled",
+        });
       else if (excusedIds.has(s.id))
         skipped.push({ id: s.id, startsAt: s.startsAt, why: "excused" });
     }

@@ -6,8 +6,10 @@ import {
   useParticipants,
   useRoomContext,
 } from "@livekit/components-react";
+import { Eye, Files, PencilLine } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Board } from "@/components/board/board";
 import { PagedBoard } from "@/components/board/pages";
 import { usePlanPicker } from "@/components/plans/session-plans";
@@ -18,13 +20,14 @@ import {
   boardMessage,
   diffItems,
   laserTrail,
+  learnerChange,
   parseMessage,
   viewBox,
   type BoardMessage,
+  type Cue,
 } from "@/lib/board/live";
 import {
   emptyBoard,
-  MAX_ITEMS,
   type BoardDoc,
   type BoardItem,
   type Page,
@@ -58,12 +61,15 @@ export function useClassBoard(info: ClassroomInfo) {
   const open = !!tid && attrs.board === "1";
   const follow = attrs.follow === "1";
   const write = attrs.write === "1";
+  // The class timer's end (ms), on the teacher so a learner who joins late sees it too.
+  const timer = Number(attrs.timer) || null;
 
   // Teacher: the whole board and the page they are on. Learner: only the page the teacher is on.
   const [doc, setDoc] = useState<BoardDoc | null>(info.board?.doc ?? null);
   const [pageId, setPageId] = useState(doc?.pages[0].id ?? "");
   const [page, setPage] = useState<Page | null>(null);
   const [view, setView] = useState<Box | null>(null);
+  const [cue, setCue] = useState<Cue | null>(null);
   const { status, save, retry } = useBoardSave(info.sessionId);
   // The stream handler outlives renders: it reads the latest state from here.
   const latest = useRef({ doc, pageId, open, write });
@@ -162,6 +168,8 @@ export function useClassBoard(info: ClassroomInfo) {
             have.current = null;
             send({ t: "hello" }, [tid]);
           }
+        } else if (msg.t === "cue" && msg.page === seen.current) {
+          setCue({ id: msg.id, playing: msg.playing, time: msg.time });
         }
         return;
       }
@@ -171,23 +179,12 @@ export function useClassBoard(info: ClassroomInfo) {
       // What learners write goes to the page they saw it on, if it is still there.
       const target = now.pages.find((p) => p.id === msg.page);
       if (!target || !canWrite) return;
-      const edit = (items: BoardItem[]) =>
+      const items = learnerChange(target.items, msg, from.identity, authors.current);
+      if (items)
         apply({
           ...now,
           pages: now.pages.map((p) => (p === target ? { ...p, items } : p)),
         });
-      if (
-        msg.t === "add" &&
-        target.items.length < MAX_ITEMS &&
-        !target.items.some((i) => i.id === msg.item.id)
-      ) {
-        authors.current.set(msg.item.id, from.identity);
-        edit([...target.items, msg.item]);
-      }
-      if (msg.t === "del" && authors.current.get(msg.id) === from.identity) {
-        authors.current.delete(msg.id);
-        edit(target.items.filter((i) => i.id !== msg.id));
-      }
     });
     return () => room.unregisterTextStreamHandler(TOPIC);
   }, [room, tid, teacherSide, send, apply, pageScene]);
@@ -200,18 +197,31 @@ export function useClassBoard(info: ClassroomInfo) {
   }, [teacherSide, open, tid, send]);
 
   // The laser dot goes over the fast, lossy channel: a lost message only makes it jump a little.
-  const [laser, setLaser] = useState<Point[] | null>(null);
-  const laserOff = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Everyone's dot but your own: the teacher's, and those of learners while they may write.
+  const [lasers, setLasers] = useState<Record<string, Point>>({});
+  const laserOff = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const { send: sendLaserRaw } = useDataChannel(LASER_TOPIC, (msg) => {
-    if (teacherSide || msg.from?.identity !== tid) return;
+    const who = msg.from?.identity;
+    if (!who || (who !== tid && !latest.current.write)) return;
     const pts = parseMessage(laserTrail, decoder.decode(msg.payload));
     if (!pts) return;
-    setLaser(pts.length ? pts : null);
-    // The teacher repeats a still dot every second: if nothing comes, it went away.
-    clearTimeout(laserOff.current);
-    laserOff.current = setTimeout(() => setLaser(null), 2500);
+    const drop = () =>
+      setLasers((l) => {
+        const rest = { ...l };
+        delete rest[who];
+        return rest;
+      });
+    if (pts.length) setLasers((l) => ({ ...l, [who]: pts[0] }));
+    else drop();
+    // A still dot is sent again every second: if nothing comes, it went away.
+    clearTimeout(laserOff.current.get(who));
+    laserOff.current.set(who, setTimeout(drop, 2500));
   });
-  useEffect(() => () => clearTimeout(laserOff.current), []);
+  useEffect(() => {
+    const timers = laserOff.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
+  const laser = Object.values(lasers);
   const lastView = useRef<Box | null>(null);
   const { send: sendView } = useDataChannel(VIEW_TOPIC, (msg) => {
     if (teacherSide || msg.from?.identity !== tid) return;
@@ -256,6 +266,8 @@ export function useClassBoard(info: ClassroomInfo) {
 
   const setAttr = (key: "board" | "follow" | "write", on: boolean) =>
     localParticipant.setAttributes({ [key]: on ? "1" : "" }).catch(() => {});
+  const setTimer = (end: number | null) =>
+    localParticipant.setAttributes({ timer: end ? String(end) : "" }).catch(() => {});
   const toggle = () => {
     if (!open) {
       // No board prepared: the class starts from a blank board.
@@ -271,79 +283,138 @@ export function useClassBoard(info: ClassroomInfo) {
     } else localParticipant.setAttributes({ board: "", write: "" }).catch(() => {});
   };
 
-  let element: ReactNode = null;
-  if (open && teacherSide && doc)
-    element = (
-      <>
-        <PagedBoard
-          doc={doc}
-          page={pageId}
-          onPage={goToPage}
-          access="all"
-          onChange={apply}
-          onFromPlan={() => planPicker.pick(true)}
-          upload={boardUploader(info.sessionId)}
-          onView={shareView}
-          onLaser={sendLaser}
-          className="size-full rounded-[20px]"
-        >
-          <Switch label={t("live.follow")} on={follow} onClick={() => setAttr("follow", !follow)} />
-          <Switch label={t("live.canWrite")} on={write} onClick={() => setAttr("write", !write)} />
-          {status === "error" && (
-            <p
-              role="alert"
-              className="flex min-h-11 items-center gap-2 rounded-[12px] border border-red-200 bg-red-50 px-3 text-sm font-semibold text-red-700 shadow-[0_6px_18px_rgba(27,37,64,.12)]"
-            >
-              {t("live.saveFailed")}
-              <button type="button" onClick={retry} className="underline">
-                {t("retry")}
-              </button>
-            </p>
-          )}
-        </PagedBoard>
-        {planPicker.element}
-      </>
-    );
-  else if (open && page)
-    element = (
-      <Board
-        key={page.id}
-        scene={page}
-        access={write ? "ink" : "none"}
-        onAdd={(item: BoardItem) => {
-          if (tid && item.kind !== "image") send({ t: "add", page: page.id, item }, [tid]);
-        }}
-        onRemove={(id) => {
-          if (tid) send({ t: "del", page: page.id, id }, [tid]);
-        }}
-        follow={follow ? view : null}
-        laser={laser}
-        className="size-full rounded-[20px]"
-      >
-        <p
-          dir="auto"
-          className="flex min-h-11 max-w-60 items-center truncate rounded-[12px] border bg-white px-3 text-sm font-semibold text-navy border-control/45 shadow-[0_1px_3px_rgba(27,37,64,.10),0_8px_24px_rgba(27,37,64,.16)]"
-        >
-          {page.name}
-        </p>
-        {(follow || write) && (
-          <p className="flex min-h-11 items-center rounded-[12px] border bg-white px-3 text-sm font-semibold text-navy border-control/45 shadow-[0_1px_3px_rgba(27,37,64,.10),0_8px_24px_rgba(27,37,64,.16)]">
-            {write
-              ? t("live.youCanWrite")
-              : t("live.following", { name: teacher ? nameOf(teacher) : "" })}
-          </p>
-        )}
-      </Board>
-    );
-  else if (open)
-    element = (
-      <div className="grid size-full place-items-center rounded-[20px] bg-page text-navy">
-        <p role="status">{t("live.waiting")}</p>
-      </div>
-    );
+  const teacherName = teacher ? nameOf(teacher) : "";
+  // The teacher's class switches: in the people panel, beside the people they are about.
+  const switches = teacherSide && open && (
+    <>
+      <Switch label={t("live.follow")} on={follow} onClick={() => setAttr("follow", !follow)} />
+      <Switch label={t("live.canWrite")} on={write} onClick={() => setAttr("write", !write)} />
+    </>
+  );
 
-  return { available: !!tid, open, toggle, element };
+  /**
+   * The board. `bar` puts its top bar in the room's own (`to`), with the room's controls at its
+   * start (`lead`: the connection) and end (`trail`); `turned`: shown a quarter turn clockwise.
+   */
+  const render = (bar?: BarSlots): ReactNode => {
+    const shape = `size-full ${bar ? "" : "rounded-[20px]"}`;
+    if (open && teacherSide && doc)
+      return (
+        <>
+          <PagedBoard
+            doc={doc}
+            page={pageId}
+            onPage={goToPage}
+            asMenu
+            lead={bar?.lead}
+            trail={bar?.trail}
+            barTo={bar?.to}
+            turned={bar?.turned}
+            access="all"
+            onChange={apply}
+            onFromPlan={() => planPicker.pick(true)}
+            upload={boardUploader(info.sessionId)}
+            onView={shareView}
+            onLaser={sendLaser}
+            laser={laser}
+            timer={timer}
+            onTimer={setTimer}
+            onCue={(c: Cue) => send({ t: "cue", page: pageId, ...c })}
+            className={shape}
+          >
+            {status === "error" && (
+              <p
+                role="alert"
+                className="flex min-h-11 items-center gap-2 rounded-[12px] border border-red-200 bg-red-50 px-3 text-sm font-semibold text-red-700 shadow-[0_6px_18px_rgba(27,37,64,.12)]"
+              >
+                {t("live.saveFailed")}
+                <button type="button" onClick={retry} className="underline">
+                  {t("retry")}
+                </button>
+              </p>
+            )}
+          </PagedBoard>
+          {planPicker.element}
+        </>
+      );
+    if (open && page)
+      return (
+        <Board
+          key={page.id}
+          scene={page}
+          access={write ? "ink" : "none"}
+          locked={!write}
+          onAdd={(item: BoardItem) => {
+            if (tid && item.kind !== "image" && item.kind !== "audio")
+              send({ t: "add", page: page.id, item }, [tid]);
+          }}
+          onRemove={(id) => {
+            if (tid) send({ t: "del", page: page.id, id }, [tid]);
+          }}
+          follow={follow ? view : null}
+          onLaser={write ? sendLaser : undefined}
+          laser={laser}
+          timer={timer}
+          cue={cue}
+          trail={bar?.trail}
+          barTo={bar?.to}
+          turned={bar?.turned}
+          lockNote={write ? undefined : t("live.lockedWhy", { name: teacherName })}
+          lead={
+            <>
+              {bar?.lead}
+              <p
+                dir="auto"
+                className="flex min-h-11 max-w-60 items-center gap-2 px-2 text-sm font-semibold"
+              >
+                <Files aria-hidden size={18} className="shrink-0" />
+                <span className="truncate">{page.name}</span>
+              </p>
+              {(follow || write) && (
+                <p
+                  title={write ? t("live.youCanWrite") : t("live.following", { name: teacherName })}
+                  className="flex min-h-8 items-center gap-1.5 rounded-pill bg-teal-soft px-3 text-sm font-semibold whitespace-nowrap text-teal"
+                >
+                  {write ? <PencilLine aria-hidden size={14} /> : <Eye aria-hidden size={14} />}
+                  {write ? t("live.youCanWrite") : t("live.with", { name: teacherName })}
+                </p>
+              )}
+            </>
+          }
+          className={shape}
+        />
+      );
+    if (open)
+      return (
+        <>
+          {/* No board yet, so no board bar: the room's controls still need one. */}
+          {bar?.to &&
+            createPortal(
+              <div className="flex items-center gap-1 bg-navy px-2 py-1.5 text-white">
+                {bar.lead}
+                <span className="flex-1" />
+                {bar.trail}
+              </div>,
+              bar.to,
+            )}
+          <div className={`grid place-items-center bg-page text-navy ${shape}`}>
+            <p role="status">{t("live.waiting")}</p>
+          </div>
+        </>
+      );
+    return null;
+  };
+
+  return { available: !!tid, open, follow, write, toggle, render, switches, teacherName };
 }
+
+export type BarSlots = {
+  /** The element the board's bar goes into; null while it isn't there yet. */
+  to?: HTMLElement | null;
+  lead?: ReactNode;
+  trail?: ReactNode;
+  turned?: boolean;
+};
 
 function Switch({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
   return (

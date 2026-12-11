@@ -1,12 +1,18 @@
 "use client";
 
-import { useChat, useParticipantAttributes } from "@livekit/components-react";
-import { Track, type Participant } from "livekit-client";
+import {
+  useChat,
+  useConnectionQualityIndicator,
+  useParticipantAttributes,
+} from "@livekit/components-react";
+import { ConnectionQuality, Track, type Participant } from "livekit-client";
 import {
   AudioLines,
   Ellipsis,
   Mic,
   MicOff,
+  ScreenShare,
+  ScreenShareOff,
   SendHorizontal,
   UserMinus,
   UserPlus,
@@ -26,21 +32,28 @@ import {
   muteAction,
   muteAllAction,
   removeAction,
+  setShareAction,
   setTurnAction,
   type ModerationResult,
 } from "@/server/live/actions";
 import { avatarColor } from "./hooks";
 import { isGuest, isTeacher, nameOf } from "./tile";
 
-/** A side panel on desktop, a bottom sheet on phones. */
+/**
+ * The navy side panel (design: canvas “Hoopo — Live class”): docked at the end of the room on
+ * desktop, so the board shrinks beside it instead of hiding under it; on a phone it takes the
+ * faces' place under the board. `tabs` (Chat · People) stand in for the title.
+ */
 function Panel({
   title,
+  tabs,
   narrow,
   onClose,
   children,
   footer,
 }: {
   title: ReactNode;
+  tabs?: ReactNode;
   narrow: boolean;
   onClose: () => void;
   children: ReactNode;
@@ -48,44 +61,41 @@ function Panel({
 }) {
   const t = useTranslations("Classroom");
   const id = useId();
-  const body = (
+  return (
     <section
       aria-labelledby={id}
-      className={`flex min-h-0 flex-col bg-room-card ${
-        narrow
-          ? "fixed inset-x-0 bottom-0 z-30 h-[78dvh] rounded-t-[22px] pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_40px_rgba(0,0,0,.4)]"
-          : "w-full max-w-100 min-w-0 flex-[1_1_340px] rounded-[22px] border border-room-line"
+      className={`flex min-h-0 flex-col bg-navy text-room-ink ${
+        narrow ? "flex-1" : "w-90 max-w-[45vw] shrink-0 border-s border-white/10"
       }`}
     >
-      {narrow && (
-        <span aria-hidden="true" className="mx-auto mt-2 h-1 w-10 rounded-pill bg-room-control" />
-      )}
-      <header className="flex items-center justify-between gap-2 border-b border-room-line py-2 ps-5 pe-2">
-        <h2
-          id={id}
-          className="font-sans text-[17px] font-bold tracking-normal normal-case text-room-ink"
-        >
-          {title}
-        </h2>
+      <header className="flex min-h-13 items-center justify-between gap-2 border-b border-white/10 ps-3 pe-1.5">
+        {tabs ? (
+          <>
+            <h2 id={id} className="sr-only">
+              {title}
+            </h2>
+            {tabs}
+          </>
+        ) : (
+          <h2
+            id={id}
+            className="ps-2 font-sans text-[17px] font-bold tracking-normal normal-case text-room-ink"
+          >
+            {title}
+          </h2>
+        )}
         <button
           type="button"
           onClick={onClose}
           aria-label={t("close")}
-          className="grid size-11 place-items-center rounded-[12px] text-room-muted hover:bg-room-raised hover:text-room-ink"
+          className="grid size-11 shrink-0 place-items-center rounded-[12px] text-room-muted hover:bg-room-raised hover:text-room-ink"
         >
           <X aria-hidden size={20} />
         </button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
       {footer}
     </section>
-  );
-  if (!narrow) return body;
-  return (
-    <>
-      <div aria-hidden="true" className="fixed inset-0 z-20 bg-[#080b16]/60" onClick={onClose} />
-      {body}
-    </>
   );
 }
 
@@ -170,11 +180,16 @@ export function ChatPanel({
   chat,
   narrow,
   locale,
+  tabs,
+  onTyping,
   onClose,
 }: {
   chat: Chat;
   narrow: boolean;
   locale: Locale;
+  tabs?: ReactNode;
+  /** The message box got or lost the focus (a phone makes room for its keyboard). */
+  onTyping?: (typing: boolean) => void;
   onClose: () => void;
 }) {
   const t = useTranslations("Classroom");
@@ -187,11 +202,14 @@ export function ChatPanel({
   return (
     <Panel
       title={t("chat.title")}
+      tabs={tabs}
       narrow={narrow}
       onClose={onClose}
       footer={
         <form
-          className="flex gap-2 border-t border-room-line p-3"
+          onFocus={() => onTyping?.(true)}
+          onBlur={() => onTyping?.(false)}
+          className="flex gap-2 border-t border-white/10 p-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (text.trim()) chat.send(text.trim());
@@ -251,8 +269,8 @@ export function ChatPanel({
 }
 
 /**
- * Everyone in the room. Raised hands come first; Mona can give the turn to speak, turn
- * someone's microphone or camera off, remove them, or mute every learner.
+ * Everyone in the room. Raised hands come first; Mona can give the turn to speak, let one learner
+ * share their screen, turn someone's microphone or camera off, remove them, or mute every learner.
  */
 export function PeoplePanel({
   sessionId,
@@ -260,6 +278,8 @@ export function PeoplePanel({
   teacher,
   narrow,
   locale,
+  switches,
+  tabs,
   onClose,
 }: {
   sessionId: string;
@@ -267,6 +287,9 @@ export function PeoplePanel({
   teacher: boolean;
   narrow: boolean;
   locale: Locale;
+  tabs?: ReactNode;
+  /** The teacher's class board switches (follow me, learners can write), at the top. */
+  switches?: ReactNode;
   onClose: () => void;
 }) {
   const t = useTranslations("Classroom");
@@ -291,6 +314,7 @@ export function PeoplePanel({
           </span>
         </>
       }
+      tabs={tabs}
       narrow={narrow}
       onClose={onClose}
       footer={
@@ -308,6 +332,11 @@ export function PeoplePanel({
         ) : null
       }
     >
+      {switches && (
+        <div className="flex flex-col items-start gap-2 border-b border-room-line p-3">
+          {switches}
+        </div>
+      )}
       {error && (
         <p
           role="alert"
@@ -394,6 +423,10 @@ function Person({
   const camOn = p.isCameraEnabled;
   const turn = attributes?.turn === "1";
   const hand = attributes?.hand === "1";
+  const share = attributes?.share === "1";
+  const { quality } = useConnectionQualityIndicator({ participant: p });
+  const weak =
+    !p.isLocal && (quality === ConnectionQuality.Poor || quality === ConnectionQuality.Lost);
   const canModerate = teacher && !p.isLocal && !isTeacher(p);
   const status = isTeacher(p)
     ? t("teacher")
@@ -401,7 +434,9 @@ function Person({
       ? t("people.hasTurn")
       : hand
         ? t("people.handRaised")
-        : t("learner");
+        : share
+          ? t("people.canShare")
+          : t("learner");
 
   const item =
     "flex min-h-11 w-full items-center gap-2.5 rounded-[10px] px-3 text-start hover:bg-room-raised";
@@ -429,6 +464,14 @@ function Person({
           className={`text-[13px] ${turn ? "text-room-teal" : hand ? "text-room-cinnamon-ink" : "text-room-muted"}`}
         >
           {status}
+          {weak && (
+            <span className="text-room-cinnamon-ink">
+              {" · "}
+              {quality === ConnectionQuality.Lost
+                ? t("header.quality.lost")
+                : t("header.quality.poor")}
+            </span>
+          )}
         </small>
       </span>
       {highlight && canModerate ? (
@@ -472,6 +515,21 @@ function Person({
           >
             <Mic aria-hidden size={18} />
             {turn ? t("people.takeTurn") : t("people.giveTurn")}
+          </button>
+          <button
+            type="button"
+            className={item}
+            onClick={() => {
+              onRun(setShareAction(sessionId, p.identity, !share));
+              setMenu(false);
+            }}
+          >
+            {share ? (
+              <ScreenShareOff aria-hidden size={18} />
+            ) : (
+              <ScreenShare aria-hidden size={18} />
+            )}
+            {share ? t("people.takeShare") : t("people.allowShare")}
           </button>
           {micOn && (
             <button

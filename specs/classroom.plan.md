@@ -73,3 +73,70 @@ given number of minutes from now. Tests run in English on phones.
    redirected to `/en/app`
 2. Log out; log in as another learner with no place in the class and open
    `/en/app/classroom/<id>` - expect: the not-found page
+
+### 3. The class board (live room, needs LiveKit)
+
+#### 3.1. live-board-learner-tools
+
+**File:** `e2e/classroom/live-board-learner-tools.spec.ts`
+
+**Steps:**
+
+1. Seed a make-up that started 5 minutes ago; Mona and Sara join the room; Mona picks "Show the
+   board to everyone" in More - expect: Sara sees the board with her tools greyed and locked ("Your teacher can let you write
+   on the board")
+2. Mona writes "Mona's word" with the Text tool - expect: Sara sees it
+3. Mona opens People on the board's bar and turns on "Learners can write" - expect: Sara's tools unlock and she reads "You can write
+   on the board"
+4. Sara writes "Sara's word" with the Text tool - expect: Mona sees it
+5. Sara picks the Select tool and taps Mona's text - expect: nothing is picked; she taps her own
+   text - expect: "1 selected"
+6. Sara drags her text to the right - expect: it moves on Mona's board too
+7. Sara picks the Laser pointer and points at the board - expect: Mona sees the red dot
+
+#### 3.2. live-board-class-tools
+
+**File:** `e2e/classroom/live-board-class-tools.spec.ts`
+
+**Steps:**
+
+1. Seed a make-up that started 5 minutes ago; Mona and Sara join the room; Mona shows the board
+   from More and starts a 2-minute timer - expect: both boards count down
+2. Mona writes "went" and drags tape across it - expect: Sara sees solid tape
+3. Mona taps the tape - expect: she is offered "Hide"; the tape turns see-through on Sara's
+   board
+4. Mona adds a listening clip - expect: Sara gets its card and player
+5. Mona stops the timer - expect: it goes from Sara's board
+
+### 4. The live room (needs LiveKit)
+
+#### 4.1. live-learner-shares-screen
+
+**File:** `e2e/classroom/live-learner-shares-screen.spec.ts`
+
+**Steps:**
+
+1. Seed a make-up that started 5 minutes ago; Mona and Sara join the room - expect: Sara has no
+   "Share screen" button
+2. Mona opens People, then Sara's options, and picks "Let them share their screen" - expect: Sara
+   reads "Your teacher lets you share your screen." and gets a "Share screen" button; Mona's list
+   says Sara "May share their screen"
+3. Sara shares a window from the notice - expect: Mona sees Sara's screen on the stage
+4. Mona picks "Stop their screen sharing" in Sara's options - expect: Sara's screen goes from
+   Mona's stage and Sara's "Share screen" button goes away
+
+#### 4.2. live-room-share-and-grid
+
+**File:** `e2e/classroom/live-room-share-and-grid.spec.ts`
+
+**Steps:**
+
+1. Seed a make-up that started 5 minutes ago; Mona and Sara join - expect: every face inside the
+   window, nothing scrolls sideways
+2. Mona picks "Share screen" in More and shares a 1000 × 800 window - expect: Mona sees it
+   labelled "This is what everyone sees"; Sara sees it whole (red bars top and bottom), letterboxed
+3. Sara zooms in twice under the picture and drags far - expect: 200 %, and the picture can't be
+   dragged into empty space
+4. Mona presses "Stop sharing" under the picture - expect: the screen goes
+5. Five people join; Sara's window takes each size (laptop, small laptop, tablet, phone, phone
+   sideways) - expect: five faces, no scrolling, Leave on screen, no face under another

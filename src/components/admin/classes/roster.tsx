@@ -11,7 +11,7 @@ import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
-import { formatDate, formatNumber, formatToman } from "@/lib/format";
+import { formatDate, formatToman } from "@/lib/format";
 import { learnerNames } from "@/lib/names";
 import {
   endEnrollmentAction,
@@ -27,7 +27,7 @@ export type MoveTarget = {
   name: string;
   level: string;
   schedule: string;
-  free: number;
+  full: boolean;
 };
 
 const initial: ClassFormState = { status: "idle" };
@@ -39,7 +39,6 @@ const initial: ClassFormState = { status: "idle" };
 export function Roster({
   classId,
   className,
-  capacity,
   canAdd,
   running,
   learners,
@@ -50,7 +49,6 @@ export function Roster({
 }: {
   classId: string;
   className: string;
-  capacity: number;
   canAdd: boolean;
   running: boolean;
   learners: (Person & { since: Date })[];
@@ -63,7 +61,6 @@ export function Roster({
 }) {
   const t = useTranslations("Admin.classes");
   const locale = useLocale() as Locale;
-  const n = (v: number) => formatNumber(v, locale);
   const [moving, setMoving] = useState<Person | null>(null);
   const [ending, setEnding] = useState<Person | null>(null);
   const nameOf = (p: Person) => learnerNames(p, locale).primary;
@@ -75,7 +72,7 @@ export function Roster({
           id="roster-title"
           className="font-sans text-lg font-extrabold normal-case tracking-normal"
         >
-          {t("detail.seats", { taken: n(learners.length), capacity: n(capacity) })}
+          {t("detail.seats", { count: learners.length })}
         </h2>
         {running && !canAdd && <p className="text-sm">{t("detail.full")}</p>}
       </div>
@@ -264,7 +261,7 @@ function MoveDialog({
                 type="button"
                 role="radio"
                 aria-checked={to === c.id}
-                disabled={c.free === 0}
+                disabled={c.full}
                 onClick={() => setTo(c.id)}
                 className="flex w-full items-center gap-3 rounded-2xl border border-mist bg-white px-3 py-2.5 text-start aria-checked:border-brand aria-checked:bg-surface aria-checked:ring-1 aria-checked:ring-brand disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -278,9 +275,11 @@ function MoveDialog({
                   <span className="block font-bold text-ocean">{c.name}</span>
                   <span className="text-sm">{c.schedule}</span>
                 </span>
-                <span className="rounded-pill bg-mist px-2.5 text-xs font-bold text-brand">
-                  {c.free ? t("move.free", { count: c.free }) : t("move.full")}
-                </span>
+                {c.full && (
+                  <span className="rounded-pill bg-mist px-2.5 text-xs font-bold text-brand">
+                    {t("move.full")}
+                  </span>
+                )}
               </button>
             ))}
           </div>

@@ -35,7 +35,6 @@ export type ClassOverview = {
   attendance: { rate: number | null; absences: number };
   owed: { total: number; learners: number; overdue: number };
   todo: { toMark: number; toReview: number };
-  freeSeats: number;
   /** Active learners who aren't in any running class. */
   withoutClass: { id: string; fullNameFa: string; fullNameEn: string | null }[];
 };
@@ -155,7 +154,6 @@ export async function classOverview(
       toMark: all.reduce((n, c) => n + c.toMark, 0),
       toReview: all.reduce((n, c) => n + c.toReview, 0),
     },
-    freeSeats: running.reduce((n, c) => n + Math.max(0, c.capacity - c.taken), 0),
     withoutClass,
   };
 }

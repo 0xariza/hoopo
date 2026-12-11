@@ -45,7 +45,7 @@ async function setup({ withPath = true } = {}) {
       nameEn: "",
       level: "A2",
       type: "private",
-      capacity: "1",
+      billing: "session",
       sessionCount: "4",
       sessionMinutes: "90",
       slots: JSON.stringify([{ weekday: 0, time: "08:00" }]),

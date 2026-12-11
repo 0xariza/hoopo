@@ -1,7 +1,18 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db";
-import { authSessions, leads, payments, students, teacherLearners, users } from "@/db/schema";
+import {
+  attendance,
+  authSessions,
+  enrollments,
+  invoices,
+  leads,
+  payments,
+  studentCredits,
+  students,
+  teacherLearners,
+  users,
+} from "@/db/schema";
 import {
   createClass,
   createLevelCheckSlot,
@@ -443,11 +454,72 @@ describe("removeLearner", () => {
     expect(await db.select().from(teacherLearners)).toHaveLength(2);
   });
 
+  it("forced, deletes this teacher's records and the person when nobody else has them", async () => {
+    const { id, userId } = await learnerWithLogin();
+    const cls = await createClass(db, {
+      teacherId: tid,
+      startsOn: "2026-11-21",
+      slots: [{ weekday: 0, time: "18:00" }],
+      studentIds: [id],
+    });
+    await db
+      .insert(attendance)
+      .values({ sessionId: cls.sessions[0].id, studentId: id, status: "present" });
+    const [inv] = await db
+      .insert(invoices)
+      .values({ teacherId: tid, studentId: id, classId: cls.id, kind: "course", shortCode: "x1" })
+      .returning();
+    await db.insert(payments).values({
+      teacherId: tid,
+      studentId: id,
+      invoiceId: inv.id,
+      amountToman: 1_000_000,
+      paidOn: "2026-11-20",
+      method: "card",
+    });
+    await db
+      .insert(studentCredits)
+      .values({ teacherId: tid, studentId: id, amountToman: 5_000, reason: "move" });
+    expect(await removeLearner(tid, id)).toEqual({ ok: false, error: "has_records" });
+    expect(await removeLearner(tid, id, true)).toEqual({ ok: true });
+    for (const t of [students, enrollments, attendance, invoices, payments, studentCredits])
+      expect(await db.select().from(t)).toHaveLength(0);
+    expect(await db.select().from(users).where(eq(users.id, userId))).toHaveLength(0);
+  });
+
+  it("forced, leaves another teacher's records and the person alone", async () => {
+    const { id } = await learnerWithLogin();
+    const user = await createUser(db, { phone: "+989120000009", role: "teacher" });
+    const other = (await createTeacher(db, user.id)).id;
+    await createLearner(other, input());
+    for (const teacherId of [tid, other]) {
+      await createClass(db, {
+        teacherId,
+        startsOn: "2026-11-21",
+        slots: [{ weekday: teacherId === tid ? 0 : 1, time: "18:00" }],
+        studentIds: [id],
+      });
+      await db.insert(payments).values({
+        teacherId,
+        studentId: id,
+        amountToman: 1_000_000,
+        paidOn: "2026-11-20",
+        method: "card",
+      });
+    }
+    expect(await removeLearner(tid, id, true)).toEqual({ ok: true });
+    expect(await db.select().from(students)).toHaveLength(1);
+    expect((await db.select().from(payments)).map((p) => p.teacherId)).toEqual([other]);
+    expect(await db.select().from(enrollments)).toHaveLength(1);
+    expect((await db.select().from(teacherLearners)).map((l) => l.teacherId)).toEqual([other]);
+  });
+
   it("can't remove another teacher's learner", async () => {
     const { id } = await learnerWithLogin();
     const user = await createUser(db, { phone: "+989120000009", role: "teacher" });
     const other = (await createTeacher(db, user.id)).id;
     expect(await removeLearner(other, id)).toEqual({ ok: false, error: "not_found" });
+    expect(await removeLearner(other, id, true)).toEqual({ ok: false, error: "not_found" });
     expect(await db.select().from(students)).toHaveLength(1);
   });
 });

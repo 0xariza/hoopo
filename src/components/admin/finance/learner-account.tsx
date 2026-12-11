@@ -34,7 +34,9 @@ export async function LearnerAccount({
   const label = (r: (typeof rows)[number]) =>
     r.period
       ? t("monthly", { month: jalaliMonthLabel(r.period, locale) })
-      : t("course", { name: classTitle({ nameFa: r.classFa, nameEn: r.classEn }, locale) });
+      : t(r.kind === "sessions" ? "sessions" : "course", {
+          name: classTitle({ nameFa: r.classFa, nameEn: r.classEn }, locale),
+        });
 
   return (
     <section

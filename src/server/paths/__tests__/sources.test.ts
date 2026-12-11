@@ -4,6 +4,7 @@ import { classPaths } from "@/db/schema";
 import { createClass, createTeacher, createUser, resetDb } from "@/test/factories";
 import {
   addStationAfter,
+  archiveSource,
   createSource,
   deleteStation,
   getSource,
@@ -170,6 +171,15 @@ describe("sources", () => {
     const id = await createSource(newSource({ chapters: "1" }), tid);
     const [s] = (await getSource(tid, id))!.stations;
     expect(await deleteStation(tid, s.id)).toBe("lastStation");
+  });
+
+  it("deletes a map by archiving it, only for its own teacher", async () => {
+    const id = await createSource(newSource(), tid);
+    expect(await archiveSource(otherTid, id)).toBe(false);
+    expect(await archiveSource(tid, id)).toBe(true);
+    expect(await getSource(tid, id)).toBeNull();
+    expect(await listSources(tid)).toEqual([]);
+    expect(await archiveSource(tid, id)).toBe(false);
   });
 
   it("hides another teacher's source and refuses edits to it", async () => {

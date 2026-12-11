@@ -33,7 +33,7 @@ const heading = "font-sans text-lg font-extrabold normal-case tracking-normal";
 /** A one-off make-up session: what it replaces, the day (with that day's other sessions), the time, who comes. */
 export function MakeupForm({
   classId,
-  type,
+  billing,
   sessionMinutes,
   cancelled,
   learners,
@@ -42,7 +42,7 @@ export function MakeupForm({
   replaces: initialReplaces,
 }: {
   classId: string;
-  type: "private" | "group";
+  billing: "session" | "course";
   sessionMinutes: number;
   cancelled: { id: string; number: number | null; startsAt: Date }[];
   learners: Person[];
@@ -243,7 +243,7 @@ export function MakeupForm({
           {t("makeup.billingTitle")}
         </h2>
         <p className="text-ocean">
-          {type === "private" ? t("makeup.billingPrivate") : t("makeup.billingGroup")}
+          {billing === "session" ? t("makeup.billingSession") : t("makeup.billingCourse")}
         </p>
       </section>
 

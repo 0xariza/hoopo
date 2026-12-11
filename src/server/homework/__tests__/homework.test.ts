@@ -89,7 +89,7 @@ async function heldClass() {
       nameEn: "Morning A2",
       level: "A2",
       type: "group",
-      capacity: "3",
+      billing: "course",
       sessionCount: "4",
       sessionMinutes: "90",
       slots: JSON.stringify([{ weekday: 0, time: "08:00" }]),

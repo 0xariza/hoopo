@@ -28,3 +28,15 @@ open one and deleted (the last one stays). Learners never reach these pages.
 4. Fill "Station name" with "I can talk about my past", fill skill 1, add and fill skills 2–3, press "Save station" -
    expect: "Saved." and "1 of 1 complete"; the first station in the list is "Complete"
 5. Open `/en/admin/sources` - expect: "Sample Book 2" marked "Complete"
+
+#### 1.2. delete-source-map
+
+**File:** `e2e/sources/delete-source-map.spec.ts`
+
+**Steps:**
+
+1. Log in as Mona, create the map "Map To Delete" (A2) - expect: its map page
+2. Open `/en/admin/sources`, press the trash icon on the "Map To Delete" card - expect: a dialog
+   "Delete the map “Map To Delete”?"; press "Cancel" - expect: the dialog closes
+3. Press the trash icon again, then "Delete map" in the dialog - expect: still on
+   `/en/admin/sources` and "Map To Delete" is gone (classes already on a deleted map keep their path)

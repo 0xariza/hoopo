@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, type Db } from "@/db";
 import {
@@ -16,7 +16,8 @@ import {
   sessions,
   studentCredits,
 } from "@/db/schema";
-import { jalaliMonthKey, tehranDateKey } from "@/lib/format";
+import { tehranDateKey } from "@/lib/format";
+import { freeLearnerCancels } from "@/lib/learner-cancels";
 import { addDays } from "@/lib/schedule";
 import { priceOn } from "./pricing";
 import { getSettings } from "./settings";
@@ -57,15 +58,14 @@ async function applyCredit(tx: Tx, teacherId: string, studentId: string, invoice
 export type Chargeable = { id: string; startsAt: Date };
 
 /**
- * Held sessions this learner can still be billed for, up to the end of the Jalali month `period`:
- * theirs (enrolled then, or a make-up they were in), not excused, not exempted, not billed.
- * Cancelled sessions are never held, so they drop out on their own.
+ * Held sessions this learner can still be billed for: theirs (enrolled then, or a make-up they were in), not excused, not exempted, not billed.
+ * Sessions the learner cancelled count too, except the first of each Jalali month (free);
+ * teacher cancels never do.
  */
 export async function chargeableSessions(
   exec: Pick<Db, "select">,
   classId: string,
   studentId: string,
-  period: string,
 ): Promise<Chargeable[]> {
   const rows = await exec
     .select({ id: sessions.id, startsAt: sessions.startsAt })
@@ -73,7 +73,10 @@ export async function chargeableSessions(
     .where(
       and(
         eq(sessions.classId, classId),
-        eq(sessions.status, "held"),
+        or(
+          eq(sessions.status, "held"),
+          and(eq(sessions.status, "cancelled"), eq(sessions.cancelledBy, "learner")),
+        ),
         sql`(
           (${sessions.kind} = 'class' and exists (select 1 from ${enrollments} e
             where e.class_id = ${sessions.classId} and e.student_id = ${studentId}
@@ -91,7 +94,17 @@ export async function chargeableSessions(
       ),
     )
     .orderBy(asc(sessions.startsAt));
-  return rows.filter((s) => jalaliMonthKey(s.startsAt) <= period);
+  const cancels = await exec
+    .select({
+      id: sessions.id,
+      startsAt: sessions.startsAt,
+      status: sessions.status,
+      cancelledBy: sessions.cancelledBy,
+    })
+    .from(sessions)
+    .where(and(eq(sessions.classId, classId), eq(sessions.cancelledBy, "learner")));
+  const free = freeLearnerCancels(cancels);
+  return rows.filter((s) => !free.has(s.id));
 }
 
 async function priceChanges(exec: Pick<Db, "select">, classId: string) {
@@ -102,40 +115,30 @@ async function priceChanges(exec: Pick<Db, "select">, classId: string) {
 }
 
 /**
- * The month's draft for a private class's learner: one line per chargeable session at the price
- * of that day, less any credit. Returns null when there is nothing to bill, or the month already
- * has an invoice (a voided one too: its sessions roll into the next month's draft).
+ * A learner's invoice for a class paid per session: one line per held session not billed yet, at
+ * the price of that day, less any credit. Drafted once the class's last session is held (the
+ * daily sweep), or earlier by the teacher, e.g. for a learner who left. Null when the class isn't
+ * paid per session or there is nothing to bill.
  */
-export async function draftMonthly(
+export async function draftSessions(
   teacherId: string,
   classId: string,
   studentId: string,
-  period: string,
   now = new Date(),
 ): Promise<string | null> {
   return db.transaction(async (tx) => {
     const [cls] = await tx
-      .select({ price: classes.priceToman, type: classes.type })
+      .select({ price: classes.priceToman, billing: classes.billing })
       .from(classes)
-      .where(and(eq(classes.id, classId), eq(classes.teacherId, teacherId)));
-    if (!cls || cls.type !== "private") return null;
-    const [taken] = await tx
-      .select({ id: invoices.id })
-      .from(invoices)
-      .where(
-        and(
-          eq(invoices.studentId, studentId),
-          eq(invoices.classId, classId),
-          eq(invoices.period, period),
-        ),
-      );
-    if (taken) return null;
-    const charge = await chargeableSessions(tx, classId, studentId, period);
+      .where(and(eq(classes.id, classId), eq(classes.teacherId, teacherId)))
+      .for("update");
+    if (!cls || cls.billing !== "session") return null;
+    const charge = await chargeableSessions(tx, classId, studentId);
     if (!charge.length) return null;
 
     const [inv] = await tx
       .insert(invoices)
-      .values({ teacherId, studentId, classId, kind: "monthly", period, shortCode: newCode() })
+      .values({ teacherId, studentId, classId, kind: "sessions", shortCode: newCode() })
       .returning({ id: invoices.id });
     const changes = await priceChanges(tx, classId);
     await tx.insert(invoiceLines).values(
@@ -156,7 +159,7 @@ export async function draftMonthly(
   });
 }
 
-/** The group's whole-course fee, issued the moment the learner joins. Null if they already have one. */
+/** A whole-course fee, issued the moment the learner joins. Null if they already have one. */
 export async function createCourseInvoice(
   tx: Tx,
   teacherId: string,
@@ -319,7 +322,7 @@ export async function removeAdjustment(
 }
 
 /**
- * "Don't charge this session" on a monthly invoice, or undo it. Charging it again only works while
+ * "Don't charge this session" on a per-session invoice, or undo it. Charging it again only works while
  * the session is still billable (not billed elsewhere meanwhile).
  */
 export async function setExempt(

@@ -160,6 +160,7 @@ export function splitStroke(
 /** The SVG path of an ink item, in its own (untransformed) space; an arrow's heads: `headOf`. */
 export function pathOf(i: Extract<BoardItem, { kind: "stroke" | "shape" }>) {
   if (i.kind === "stroke") return strokePath(i.pts);
+  if (i.cover) return tapePath(i.a, i.b, i.size);
   const { a, b } = i;
   if (!isClosed(i.shape)) return `M${f(a)} L ${f(b)}`;
   const { x0, y0, x1, y1 } = corners(i);
@@ -174,6 +175,26 @@ export function pathOf(i: Extract<BoardItem, { kind: "stroke" | "shape" }>) {
     return `M${f([x0 + r, y0])} H ${x1 - r} A ${r} ${r} 0 0 1 ${x1} ${y0 + r} V ${y1 - r} A ${r} ${r} 0 0 1 ${x1 - r} ${y1} H ${x0 + r} A ${r} ${r} 0 0 1 ${x0} ${y1 - r} V ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} Z`;
   }
   return `M${outline(i).map(f).join(" L ")} Z`;
+}
+
+/** A strip of tape from a to b, `w` wide, its ends torn in small teeth. */
+export function tapePath(a: Point, b: Point, w: number) {
+  const len = Math.max(1e-6, Math.hypot(b[0] - a[0], b[1] - a[1]));
+  const u: Point = [(b[0] - a[0]) / len, (b[1] - a[1]) / len],
+    n: Point = [-u[1], u[0]];
+  const at = (p: Point, along: number, across: number): Point => [
+    p[0] + u[0] * along + n[0] * across,
+    p[1] + u[1] * along + n[1] * across,
+  ];
+  const teeth = 6,
+    depth = w * 0.08;
+  // Across one end, from one long side to the other, in and out like torn tape.
+  const end = (p: Point, from: number, out: number) =>
+    Array.from({ length: teeth + 1 }, (_, k) =>
+      at(p, k % 2 ? out * depth : 0, from * (w / 2 - (k * w) / teeth)),
+    );
+  const pts = [...end(b, 1, -1), ...end(a, -1, 1)];
+  return `M${pts.map(f).join(" L ")} Z`;
 }
 
 /** An arrow's head (both, for a double arrow), drawn solid even on a dashed arrow; else "". */

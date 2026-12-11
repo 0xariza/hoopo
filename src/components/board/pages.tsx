@@ -42,9 +42,11 @@ export function PagedBoard({
   onPage,
   onChange,
   onFromPlan,
+  asMenu = false,
+  lead,
   className = "",
   ...board
-}: Omit<ComponentProps<typeof Board>, "scene" | "onChange" | "allPages" | "lead"> & {
+}: Omit<ComponentProps<typeof Board>, "scene" | "onChange" | "allPages" | "pageMenu"> & {
   doc: BoardDoc;
   /** The open page's id. */
   page: string;
@@ -52,6 +54,8 @@ export function PagedBoard({
   onChange?: (doc: BoardDoc) => void;
   /** A session's board: offers pages from a lesson plan (the caller picks the plan). */
   onFromPlan?: () => void;
+  /** The pages open from the page button as a menu over the board (the live class). */
+  asMenu?: boolean;
 }) {
   const t = useTranslations("Board.pages");
   const name = usePageName();
@@ -125,6 +129,171 @@ export function PagedBoard({
     setDeleted(null);
   };
 
+  const list = (
+    <>
+      <ol className="space-y-1">
+        {doc.pages.map((p, j) => (
+          <li key={p.id} className="relative">
+            {renaming === p.id ? (
+              <input
+                autoFocus
+                defaultValue={name(p, j)}
+                maxLength={60}
+                aria-label={t("name")}
+                onFocus={(e) => e.currentTarget.select()}
+                onBlur={(e) => rename(j, e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                  if (e.key === "Escape") setRenaming(null);
+                }}
+                dir="auto"
+                className="min-h-12 w-full rounded-xl px-3 text-sm text-navy ring-2 ring-teal outline-none"
+              />
+            ) : (
+              <div
+                className={`flex min-h-12 items-center gap-1 rounded-xl ${p.id === current.id ? "bg-cinnamon-soft" : "hover:bg-surface"}`}
+              >
+                <button
+                  type="button"
+                  aria-current={p.id === current.id ? "page" : undefined}
+                  onClick={() => pick(p.id)}
+                  onDoubleClick={() => edit && setRenaming(p.id)}
+                  className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 px-2.5 text-start text-sm text-navy"
+                >
+                  <span
+                    className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ${p.id === current.id ? "bg-cinnamon text-navy" : "bg-page text-navy-muted"}`}
+                  >
+                    {j + 1}
+                  </span>
+                  <span
+                    dir="auto"
+                    className={`min-w-0 flex-1 truncate ${p.id === current.id ? "font-semibold" : ""}`}
+                  >
+                    {name(p, j)}
+                  </span>
+                </button>
+                {edit && (
+                  <button
+                    type="button"
+                    aria-label={t("options")}
+                    title={t("options")}
+                    aria-expanded={menu === p.id}
+                    data-page-menu
+                    onClick={() => {
+                      setMenu(menu === p.id ? null : p.id);
+                      setAsking(false);
+                    }}
+                    className="me-1 grid size-10 shrink-0 place-items-center rounded-lg text-navy hover:bg-white"
+                  >
+                    <MoreHorizontal aria-hidden size={18} />
+                  </button>
+                )}
+              </div>
+            )}
+            {edit && menu === p.id && (
+              <div
+                data-page-menu
+                className="absolute end-1 top-full z-10 mt-1 w-56 rounded-[14px] border border-hairline bg-white p-1.5 shadow-[0_12px_32px_rgba(27,37,64,.18)]"
+              >
+                {asking ? (
+                  <div className="p-1.5">
+                    <p className="text-sm text-navy" dir="auto">
+                      {t("deleteAsk", { name: name(p, j) })}
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => remove(j)}
+                        className="min-h-11 flex-1 rounded-lg bg-red-700 px-3 text-sm font-semibold text-white"
+                      >
+                        {t("deleteYes")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAsking(false)}
+                        className="min-h-11 flex-1 rounded-lg border border-hairline px-3 text-sm text-navy"
+                      >
+                        {t("cancel")}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <MenuItem
+                      icon={PencilLine}
+                      label={t("rename")}
+                      onClick={() => {
+                        setMenu(null);
+                        setRenaming(p.id);
+                      }}
+                    />
+                    <MenuItem
+                      icon={ArrowUp}
+                      label={t("up")}
+                      disabled={j === 0}
+                      onClick={() => move(j, -1)}
+                    />
+                    <MenuItem
+                      icon={ArrowDown}
+                      label={t("down")}
+                      disabled={j === doc.pages.length - 1}
+                      onClick={() => move(j, 1)}
+                    />
+                    <MenuItem
+                      icon={Trash2}
+                      label={t("delete")}
+                      danger
+                      disabled={doc.pages.length === 1}
+                      onClick={() => setAsking(true)}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+      {edit && doc.pages.length < MAX_PAGES && (
+        <button
+          type="button"
+          onClick={add}
+          className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-navy-muted text-sm font-semibold text-navy-muted hover:bg-surface"
+        >
+          <Plus aria-hidden size={18} />
+          {t("add")}
+        </button>
+      )}
+      {edit && onFromPlan && doc.pages.length < MAX_PAGES && (
+        <button
+          type="button"
+          onClick={() => {
+            if (narrow) setShown(false);
+            onFromPlan();
+          }}
+          className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-navy-muted text-sm font-semibold text-brand hover:bg-surface"
+        >
+          <NotebookPen aria-hidden size={18} />
+          {t("fromPlan")}
+        </button>
+      )}
+      {deleted && (
+        <p
+          role="status"
+          className="mt-2 flex items-center gap-2 rounded-xl bg-navy ps-3 pe-1 text-sm text-white"
+        >
+          <span className="flex-1">{t("deleted")}</span>
+          <button
+            type="button"
+            onClick={restore}
+            className="min-h-11 rounded-lg px-2 font-semibold underline"
+          >
+            {t("undo")}
+          </button>
+        </p>
+      )}
+    </>
+  );
+
   const panel = (
     <aside
       aria-label={t("title")}
@@ -152,168 +321,7 @@ export function PagedBoard({
           )}
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-        <ol className="space-y-1">
-          {doc.pages.map((p, j) => (
-            <li key={p.id} className="relative">
-              {renaming === p.id ? (
-                <input
-                  autoFocus
-                  defaultValue={name(p, j)}
-                  maxLength={60}
-                  aria-label={t("name")}
-                  onFocus={(e) => e.currentTarget.select()}
-                  onBlur={(e) => rename(j, e.currentTarget.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                    if (e.key === "Escape") setRenaming(null);
-                  }}
-                  dir="auto"
-                  className="min-h-12 w-full rounded-xl px-3 text-sm text-navy ring-2 ring-teal outline-none"
-                />
-              ) : (
-                <div
-                  className={`flex min-h-12 items-center gap-1 rounded-xl ${p.id === current.id ? "bg-cinnamon-soft" : "hover:bg-surface"}`}
-                >
-                  <button
-                    type="button"
-                    aria-current={p.id === current.id ? "page" : undefined}
-                    onClick={() => pick(p.id)}
-                    onDoubleClick={() => edit && setRenaming(p.id)}
-                    className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 px-2.5 text-start text-sm text-navy"
-                  >
-                    <span
-                      className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ${p.id === current.id ? "bg-cinnamon text-navy" : "bg-page text-navy-muted"}`}
-                    >
-                      {j + 1}
-                    </span>
-                    <span
-                      dir="auto"
-                      className={`min-w-0 flex-1 truncate ${p.id === current.id ? "font-semibold" : ""}`}
-                    >
-                      {name(p, j)}
-                    </span>
-                  </button>
-                  {edit && (
-                    <button
-                      type="button"
-                      aria-label={t("options")}
-                      title={t("options")}
-                      aria-expanded={menu === p.id}
-                      data-page-menu
-                      onClick={() => {
-                        setMenu(menu === p.id ? null : p.id);
-                        setAsking(false);
-                      }}
-                      className="me-1 grid size-10 shrink-0 place-items-center rounded-lg text-navy hover:bg-white"
-                    >
-                      <MoreHorizontal aria-hidden size={18} />
-                    </button>
-                  )}
-                </div>
-              )}
-              {edit && menu === p.id && (
-                <div
-                  data-page-menu
-                  className="absolute end-1 top-full z-10 mt-1 w-56 rounded-[14px] border border-hairline bg-white p-1.5 shadow-[0_12px_32px_rgba(27,37,64,.18)]"
-                >
-                  {asking ? (
-                    <div className="p-1.5">
-                      <p className="text-sm text-navy" dir="auto">
-                        {t("deleteAsk", { name: name(p, j) })}
-                      </p>
-                      <div className="mt-2 flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => remove(j)}
-                          className="min-h-11 flex-1 rounded-lg bg-red-700 px-3 text-sm font-semibold text-white"
-                        >
-                          {t("deleteYes")}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAsking(false)}
-                          className="min-h-11 flex-1 rounded-lg border border-hairline px-3 text-sm text-navy"
-                        >
-                          {t("cancel")}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <MenuItem
-                        icon={PencilLine}
-                        label={t("rename")}
-                        onClick={() => {
-                          setMenu(null);
-                          setRenaming(p.id);
-                        }}
-                      />
-                      <MenuItem
-                        icon={ArrowUp}
-                        label={t("up")}
-                        disabled={j === 0}
-                        onClick={() => move(j, -1)}
-                      />
-                      <MenuItem
-                        icon={ArrowDown}
-                        label={t("down")}
-                        disabled={j === doc.pages.length - 1}
-                        onClick={() => move(j, 1)}
-                      />
-                      <MenuItem
-                        icon={Trash2}
-                        label={t("delete")}
-                        danger
-                        disabled={doc.pages.length === 1}
-                        onClick={() => setAsking(true)}
-                      />
-                    </>
-                  )}
-                </div>
-              )}
-            </li>
-          ))}
-        </ol>
-        {edit && doc.pages.length < MAX_PAGES && (
-          <button
-            type="button"
-            onClick={add}
-            className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-navy-muted text-sm font-semibold text-navy-muted hover:bg-surface"
-          >
-            <Plus aria-hidden size={18} />
-            {t("add")}
-          </button>
-        )}
-        {edit && onFromPlan && doc.pages.length < MAX_PAGES && (
-          <button
-            type="button"
-            onClick={() => {
-              if (narrow) setShown(false);
-              onFromPlan();
-            }}
-            className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-navy-muted text-sm font-semibold text-brand hover:bg-surface"
-          >
-            <NotebookPen aria-hidden size={18} />
-            {t("fromPlan")}
-          </button>
-        )}
-        {deleted && (
-          <p
-            role="status"
-            className="mt-2 flex items-center gap-2 rounded-xl bg-navy ps-3 pe-1 text-sm text-white"
-          >
-            <span className="flex-1">{t("deleted")}</span>
-            <button
-              type="button"
-              onClick={restore}
-              className="min-h-11 rounded-lg px-2 font-semibold underline"
-            >
-              {t("undo")}
-            </button>
-          </p>
-        )}
-      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">{list}</div>
       {edit && (
         <p className="border-t border-hairline px-5 py-3 text-xs text-navy-muted">{t("hint")}</p>
       )}
@@ -328,20 +336,25 @@ export function PagedBoard({
         if (!(e.target as Element).closest("[data-page-menu]")) setMenu(null);
       }}
     >
-      {open && panel}
+      {open && !asMenu && panel}
       <Board
         key={current.id}
         {...board}
         scene={current}
         allPages={doc.pages}
+        pageMenu={asMenu ? { label: `${k + 1} · ${name(current, k)}`, list } : undefined}
         lead={
-          <ToolButton
-            icon={Files}
-            label={`${k + 1} · ${name(current, k)}`}
-            expanded={open}
-            onClick={() => setShown(!open)}
-            wide
-          />
+          asMenu ? (
+            lead
+          ) : (
+            <ToolButton
+              icon={Files}
+              label={`${k + 1} · ${name(current, k)}`}
+              expanded={open}
+              onClick={() => setShown(!open)}
+              wide
+            />
+          )
         }
         onChange={
           onChange &&
@@ -357,7 +370,7 @@ export function PagedBoard({
         }
         className="min-h-0 min-w-0 flex-1"
       />
-      {narrow && open && (
+      {narrow && open && !asMenu && (
         <div
           aria-hidden="true"
           onClick={() => setShown(false)}

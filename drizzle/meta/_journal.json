@@ -204,6 +204,27 @@
       "when": 1796754448137,
       "tag": "0028_lesson_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796843521637,
+      "tag": "0029_cancelled_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796909720596,
+      "tag": "0030_class_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796946078042,
+      "tag": "0031_invoice_sessions",
+      "breakpoints": true
     }
   ]
 }

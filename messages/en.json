@@ -176,8 +176,7 @@
       "bookedTitle": "Booked level checks",
       "bookedEmpty": "Nobody has booked yet. Add your free times so they show on the landing page.",
       "manage": "Manage",
-      "call": "Call {name}",
-      "freeSeats": "{count, plural, one {# empty seat in group classes} other {# empty seats in group classes}}"
+      "call": "Call {name}"
     },
     "learners": {
       "title": "Learners",
@@ -345,7 +344,11 @@
         "errors": {
           "not_found": "This learner is no longer on your list.",
           "has_records": "They have classes or payments with you, so they can't be removed. Set their status to Left instead."
-        }
+        },
+        "forceTitle": "Delete everything (temporary)",
+        "forceLead": "This learner has classes or payments with you. Deleting removes all their records with you for good: class places, attendance, invoices, payments, receipts and credit. If no other teacher has them, their profile and login go too. It cannot be undone.",
+        "forceName": "To confirm, type the learner's name: {name}",
+        "forceConfirm": "Delete everything"
       }
     },
     "classes": {
@@ -364,7 +367,7 @@
         "private": "Private",
         "group": "Group",
         "privateHint": "One learner · priced per session",
-        "groupHint": "2–4 learners · priced for the whole course"
+        "groupHint": "Two or more learners"
       },
       "levels": {
         "A1": "Beginner",
@@ -388,7 +391,6 @@
       "noMatch": "No classes here.",
       "card": {
         "today": "Today {time}",
-        "seatsShort": "{taken, number}/{capacity, number} seats",
         "toMark": "{count, plural, one {# attendance to mark} other {# attendance to mark}}",
         "toReview": "{count, plural, one {# homework to review} other {# homework to review}}"
       },
@@ -408,7 +410,6 @@
         "todoDetail": "{mark, plural, one {# attendance} other {# attendance}} · {review, plural, one {# homework to review} other {# homework to review}}",
         "todoNone": "Nothing left",
         "idle": "{count, plural, one {# active learner has} other {# active learners have}} no class: {names}",
-        "idleSeats": "{count, plural, =0 {every class is full} one {# free seat in your classes} other {# free seats in your classes}}",
         "idleLink": "See learners"
       },
       "form": {
@@ -416,7 +417,7 @@
         "nextTitle": "Continue with next course",
         "nextLead": "Filled in from {name}. Change anything, then create it. {name}'s learners move to the new class.",
         "editTitle": "Edit class",
-        "editNote": "Name, level, seats, tuition and how the class is shown. Change days, times and sessions below.",
+        "editNote": "Name, level, type, tuition and how the class is shown. Change days, times and sessions below.",
         "sectionClass": "Class",
         "sectionSchedule": "Schedule",
         "sectionPrice": "Tuition",
@@ -424,8 +425,6 @@
         "sectionDisplay": "Display",
         "level": "Level",
         "type": "Type",
-        "capacity": "Capacity",
-        "capacityOption": "{count} people",
         "sessionCount": "Total sessions",
         "sessionCountHint": "Type it, or use − and +.",
         "less": "One fewer",
@@ -453,7 +452,7 @@
         "priceHintPrivate": "{count} sessions come to {total}. Sessions you cancel aren't charged.",
         "priceHintGroup": "Each learner pays this for {count} sessions, at the start.",
         "toman": "Toman",
-        "learnersCount": "{count} of {capacity}",
+        "learnersCount": "{count, plural, one {# learner} other {# learners}}",
         "learnersSearch": "Search learners",
         "learnersPlaceholder": "Name (Persian or English) or mobile",
         "learnersHint": "At least one learner is needed. Leads become active when added.",
@@ -501,12 +500,23 @@
         },
         "scheduleNote": "Applies to sessions that haven't happened yet. The {kept} sessions already held, cancelled or under way stay as they are and count towards the total; make-up sessions don't change.",
         "scheduleFrom": "New schedule from",
-        "saveSchedule": "Save schedule"
+        "saveSchedule": "Save schedule",
+        "billing": "How it is paid",
+        "billingSession": "Per session",
+        "billingSessionHint": "Monthly, for held sessions",
+        "billingCourse": "Whole course",
+        "billingCourseHint": "Once, at the start",
+        "billingPrivate": "A private class is always paid per session.",
+        "priceGroupSession": "Tuition per learner, per session",
+        "priceHintGroupSession": "{count} sessions come to about {total} per learner.",
+        "summaryPrivate": "The learner pays for the held sessions at the end of each Jalali month; absences count.",
+        "summarySession": "Each learner gets their own invoice for the held sessions at the end of each Jalali month; absences count.",
+        "summaryCourse": "Each learner pays the whole course fee once, at the start, however many sessions they attend.",
+        "invoicesStay": "This class has invoices. They stay as they are; the change applies to invoices from now on."
       },
       "errors": {
         "level": "Choose a level.",
         "type": "Choose private or group.",
-        "capacity": "A group takes 2 to 4 learners, and no fewer than are already in it.",
         "sessionCount": "Enter between 1 and 60 sessions.",
         "sessionMinutes": "Choose a session length.",
         "slots": "Add at least one day and time.",
@@ -517,7 +527,7 @@
         "price": "Enter the tuition in Toman.",
         "description": "Keep the description under 1,000 characters.",
         "studentIds": "Choose learners from the list.",
-        "tooMany": "More learners than seats.",
+        "tooMany": "A private class has one learner.",
         "past": "The first session would already be in the past.",
         "clash": "Clashes with {name} on {when}.",
         "clashGeneric": "Clashes with another of your sessions.",
@@ -541,10 +551,10 @@
         "nameFa": "Give the class a Persian name (at least 2 letters).",
         "nameEn": "Enter the English name (at least 2 letters), or leave it empty.",
         "learnersRequired": "Add at least one learner.",
-        "too_few": "At least {min} sessions: that many are already held, cancelled or under way."
+        "too_few": "At least {min} sessions: that many are already held, cancelled or under way.",
+        "billing": "Choose how the class is paid."
       },
       "detail": {
-        "freeSeats": "Open · {count, plural, one {# seat free} other {# seats free}}",
         "next": "Continue with next course",
         "nextLocked": "Unlocks after the last session ({date}).",
         "edit": "Edit class",
@@ -565,29 +575,28 @@
           "held": "Held",
           "cancelled": "Cancelled"
         },
-        "summary": "{present} present · {absent} absent (charged) · {excused} excused",
+        "summary": "{present} present · {absent} absent (charged) · {excused} teacher cancelled",
         "cancelledNote": "Cancelled by you · not charged",
         "cancelledReason": "Cancelled by you: “{reason}” · not charged",
+        "learnerCancelled": "Cancelled by the learner{reason, select, none {} other {: “{reason}”}} · {charged, select, yes {charged} other {free this month}}",
         "makeup": "Make-up session",
         "replaces": "Make-up for session {n}",
         "makeupFor": "For {names}",
         "markHeld": "Mark attendance",
         "replace": "Add replacement",
         "learners": "Learners",
-        "seats": "{taken} of {capacity} seats",
+        "seats": "{count, plural, one {# learner} other {# learners}}",
         "since": "Since {date}",
         "move": "Change time",
         "addLearner": "Add a learner",
         "addHint": "Adding a lead makes them active.",
         "addButton": "Add to class",
         "inClass": "In this class",
-        "full": "The class is full. Raise its capacity in Edit class to add more.",
+        "full": "A private class has one learner.",
         "noLearners": "Nobody is in this class yet.",
         "details": "Details",
         "level": "Level",
         "type": "Type",
-        "capacity": "Capacity",
-        "capacityValue": "{count, plural, one {# learner} other {# learners}}",
         "starts": "Starts",
         "schedule": "Schedule",
         "scheduleValue": "{days}, {time} ({minutes} min)",
@@ -626,16 +635,18 @@
         "moveLabel": "Move {name} to another class",
         "endLabel": "End {name}'s place in this class",
         "end": "End",
-        "moveShort": "Move"
+        "moveShort": "Move",
+        "billing": "Payment",
+        "priceGroupSession": "{amount} per learner, per session"
       },
       "attendance": {
         "title": "Session {n} was held",
-        "lead": "Mark who was there. Absent is still charged; excused is not (e.g. they told you in time).",
+        "lead": "Mark who was there. Absent is still charged; teacher cancelled is not.",
         "present": "Present",
         "absent": "Absent",
-        "excused": "Excused",
+        "excused": "Teacher cancelled",
         "absentNote": "Absent · charged",
-        "excusedNote": "Excused · not charged",
+        "excusedNote": "Teacher cancelled · not charged",
         "presentNote": "Present",
         "inRoom": "{minutes} min in the room",
         "group": "Attendance for {name}",
@@ -654,13 +665,19 @@
         "keep": "Keep session",
         "confirm": "Cancel session",
         "saving": "Cancelling…",
-        "titleMakeup": "Cancel the make-up session?"
+        "titleMakeup": "Cancel the make-up session?",
+        "who": "Who cancelled?",
+        "by": {
+          "teacher": "Cancelled by the teacher",
+          "teacherHint": "Not charged.",
+          "learner": "Cancelled by the learner",
+          "learnerHint": "The first one each month is free; later ones are charged."
+        }
       },
       "move": {
         "title": "Move {name}",
         "lead": "Ends their place in {from} and adds them to the class you pick.",
         "pick": "Classes",
-        "free": "{count, plural, one {# seat free} other {# seats free}}",
         "full": "Full",
         "none": "There's no other running class.",
         "confirm": "Confirm move",
@@ -685,11 +702,11 @@
         "who": "Who's coming?",
         "whoHint": "To make up for one learner's absence, choose only them.",
         "billingTitle": "Tuition",
-        "billingPrivate": "In a private class, a make-up counts like any held session; the session you cancelled wasn't charged.",
-        "billingGroup": "The group's course fee is already paid, so this session costs nothing extra.",
         "save": "Add make-up session",
         "saving": "Adding…",
-        "noLearners": "Nobody is in this class, so there's nobody to invite."
+        "noLearners": "Nobody is in this class, so there's nobody to invite.",
+        "billingSession": "A make-up counts like any held session; the session you cancelled wasn't charged.",
+        "billingCourse": "The course fee is already paid, so this session costs nothing extra."
       },
       "levelCheck": "Level check",
       "deleteClass": {
@@ -703,7 +720,11 @@
         "errors": {
           "has_history": "This class has held sessions or invoices, so it can't be deleted. Archive it once it's empty.",
           "not_found": "This class no longer exists."
-        }
+        },
+        "forceTitle": "Delete everything (temporary)",
+        "forceLead": "This class has history. Deleting it removes everything for good: sessions, attendance, homework, path, invoices, payments and receipts. It cannot be undone.",
+        "forceName": "To confirm, type the class name: {name}",
+        "forceConfirm": "Delete everything"
       },
       "next": {
         "soon": "Starts in {minutes} min",
@@ -1147,6 +1168,14 @@
         "classes": "{count, plural, =0 {Not in a class yet} one {In # class} other {In # classes}}",
         "open": "View map",
         "finish": "Keep drawing"
+      },
+      "deleteMap": {
+        "title": "Delete the map “{title}”?",
+        "lead": "The map leaves your list and the class path picker. Classes already on it keep their path.",
+        "keep": "Cancel",
+        "confirm": "Delete map",
+        "saving": "Deleting…",
+        "label": "Delete the map “{title}”"
       }
     },
     "paths": {
@@ -1465,8 +1494,8 @@
         "not_open": "This invoice has nothing left to pay.",
         "already_pending": "A receipt is already waiting.",
         "decided": "This receipt was already reviewed.",
-        "not_private": "A per-session price is only for private classes.",
-        "reason": "Pick a reason."
+        "reason": "Pick a reason.",
+        "not_per_session": "A per-session price is only for classes paid per session."
       },
       "fieldErrors": {
         "required": "This is required.",
@@ -1502,7 +1531,8 @@
           "status": "Status",
           "amount": "Amount",
           "open": "Open invoice"
-        }
+        },
+        "sessions": "Sessions invoice"
       },
       "detail": {
         "title": "Invoice",
@@ -1517,6 +1547,7 @@
         "chargeAgain": "Charge again",
         "why": {
           "cancelled": "Cancelled by you",
+          "learnerFree": "Learner cancel, free this month",
           "excused": "Excused, not charged",
           "exempt": "Not charged (manual)"
         },
@@ -1551,7 +1582,8 @@
         "adjustMinus": "Subtract",
         "adjustPlus": "Add",
         "add": "Add",
-        "adding": "Adding…"
+        "adding": "Adding…",
+        "sessionsTitle": "Sessions invoice, no. {number}"
       },
       "pay": {
         "open": "Record payment",
@@ -1667,7 +1699,8 @@
         "invoices": "Invoices",
         "none": "No invoices yet.",
         "payments": "Payments",
-        "noPayments": "No payments yet."
+        "noPayments": "No payments yet.",
+        "sessions": "{name} sessions"
       },
       "classMoney": {
         "title": "Tuition",
@@ -1677,9 +1710,15 @@
         "owes": "{left} left",
         "full": "Paid",
         "feeHint": "Change the fee under “Edit”; it applies to people who join from now on, and issued invoices don't change.",
-        "privateLead": "Each session costs the price that applied on its date.",
+        "privateLead": "Each session costs the price that applied on its date. Each learner is invoiced once the class's last session is held.",
         "from": "From {date}",
-        "now": "Now"
+        "now": "Now",
+        "unbilled": "Sessions not invoiced",
+        "unbilledLead": "If a learner left early, invoice their held sessions now.",
+        "noneUnbilled": "No held session is waiting for an invoice.",
+        "sessionsCount": "{count, plural, one {# session} other {# sessions}}",
+        "billNow": "Invoice up to today",
+        "billing": "Creating…"
       }
     }
   },
@@ -1753,8 +1792,9 @@
       "makeup": "Make-up",
       "makeupTitle": "Make-up · {name}",
       "cancelled": "Cancelled",
-      "cancelledReason": "Cancelled: “{reason}” · not charged",
-      "cancelledNoReason": "Cancelled · not charged",
+      "cancelledReason": "Cancelled by the teacher: “{reason}” · not charged",
+      "cancelledNoReason": "Cancelled by the teacher · not charged",
+      "learnerCancelled": "Cancelled at your request{reason, select, none {} other {: “{reason}”}} · {charged, select, yes {charged} other {free this month}}",
       "moved": "Moved",
       "movedFrom": "Moved from {when}",
       "held": "Held",
@@ -1991,7 +2031,7 @@
       "summary": "How much, and for what",
       "creditLine": "Your credit",
       "courseFee": "Whole-course fee",
-      "sessions": "{count, plural, one {# session} other {# sessions}}",
+      "sessions": "Sessions invoice",
       "total": "Total",
       "paid": "You paid",
       "deadline": "Deadline: {date}",
@@ -2025,7 +2065,8 @@
         "not_found": "Not found.",
         "not_open": "This bill has nothing left to pay.",
         "already_pending": "A receipt is already waiting."
-      }
+      },
+      "sessionsTitle": "Sessions invoice"
     }
   },
   "Error": {
@@ -2169,7 +2210,6 @@
         "emptyBody": "Book your free session and {teacher} will place you in a group that matches your level and goal.",
         "cta": "Book the free session",
         "formingTitle": "Groups forming now",
-        "seatsLeft": "{count, plural, one {# seat left} other {# seats left}}",
         "startsOn": "Starts {date}"
       }
     },
@@ -2270,6 +2310,7 @@
     "teacher": "Teacher",
     "learner": "Learner",
     "header": {
+      "board": "Board view",
       "live": "Live",
       "people": "{count, plural, one {# person} other {# people}} here",
       "layout": "Layout",
@@ -2282,7 +2323,12 @@
         "poor": "Weak connection",
         "lost": "Connection lost",
         "unknown": "Checking connection"
-      }
+      },
+      "short": {
+        "poor": "Weak",
+        "lost": "Lost"
+      },
+      "details": "Connection details"
     },
     "prejoin": {
       "heading": "Ready to join the class?",
@@ -2341,6 +2387,7 @@
       "reconnecting": "Connection dropped; reconnecting…",
       "myTurn": "Your turn! Your teacher is waiting to hear you.",
       "handUp": "Your hand is up. Your teacher will give you the turn soon.",
+      "mayShare": "Your teacher lets you share your screen.",
       "noTeacher": "Your teacher hasn't arrived yet. Stay here.",
       "audioOnly": "Audio only: video is paused to save data.",
       "startAudio": "Tap to hear the class",
@@ -2350,6 +2397,9 @@
       "fiveLeft": "5 minutes left in this session."
     },
     "stage": {
+      "faces": "The class's faces",
+      "facesFold": "Fold the faces",
+      "facesShow": "Show the faces",
       "label": "Class stage",
       "aloneTeacher": "No one has joined yet. Learners appear here when they come in.",
       "aloneLearner": "You're the only one in class.",
@@ -2371,7 +2421,16 @@
       "presenting": "You're showing your screen to everyone.",
       "sharedToAll": "This is what everyone sees",
       "reconnecting": "Reconnecting…",
-      "dropped": "{name}'s connection dropped; coming back…"
+      "dropped": "{name}'s connection dropped; coming back…",
+      "moreFaces": "{count, plural, one {# more person} other {# more people}}",
+      "boardStrip": "{name}'s board · tap to see",
+      "boardFull": "Board full screen",
+      "landscape": "Landscape",
+      "inClass": "+{count} in class",
+      "toBoard": "Back to the board",
+      "revoke": "Take back permission",
+      "mayRevoke": "{name} can take the permission back at any time.",
+      "plusN": "+{count, number}"
     },
     "people": {
       "title": "People",
@@ -2380,6 +2439,8 @@
       "inClass": "In class · {count}",
       "giveTurn": "Give turn",
       "takeTurn": "End turn",
+      "allowShare": "Let them share their screen",
+      "takeShare": "Stop their screen sharing",
       "mute": "Turn off microphone",
       "camera": "Turn off camera",
       "remove": "Remove from class",
@@ -2387,6 +2448,7 @@
       "muteAll": "Mute everyone",
       "hasTurn": "Their turn",
       "handRaised": "Hand raised",
+      "canShare": "May share their screen",
       "micOn": "Microphone on",
       "micOff": "Microphone off",
       "removeTitle": "Remove {name} from class?",
@@ -2791,7 +2853,7 @@
       "ellipse": "Ellipse",
       "sticky": "Sticky note",
       "text": "Text (T)",
-      "add": "Add a book page or picture",
+      "add": "Add a book page, picture or listening clip",
       "image": "Photo or image…",
       "pdf": "Pages from a PDF…",
       "laser": "Laser pointer (K)",
@@ -2801,14 +2863,16 @@
       "triangle": "Triangle",
       "diamond": "Diamond",
       "star": "Star",
-      "bubble": "Speech bubble"
+      "bubble": "Speech bubble",
+      "cover": "Tape",
+      "audio": "Listening clip…",
+      "timer": "Class timer"
     },
     "ink": "{color} ink",
     "inkColor": "Colour",
     "customColor": "Any colour",
     "inkWidth": "Thickness",
     "toolOptions": "tap again for colour and size",
-    "toolMore": "tap again for more tools",
     "textOptions": "tap again for font and style",
     "text": {
       "title": "Text style",
@@ -2894,7 +2958,7 @@
     "errors": {
       "notFound": "This board isn't available.",
       "invalid": "This board couldn't be saved. Try again.",
-      "file_type": "Add a JPG, PNG or WebP picture.",
+      "file_type": "Add a JPG, PNG or WebP picture, or an MP3, M4A, WebM or OGG clip.",
       "file_size": "That picture is too big (15 MB at most).",
       "file_count": "Add one picture at a time.",
       "failed": "Something couldn't be added. Try again.",
@@ -2922,16 +2986,26 @@
       "canWrite": "Learners can write",
       "following": "Following {name}'s view",
       "youCanWrite": "You can write on the board",
+      "locked": "Your teacher can let you write on the board",
       "waiting": "Loading the board…",
+      "with": "With {name}",
+      "lockedWhy": "{name} will let you write",
       "saveFailed": "The board isn't saved. Check your connection."
     },
     "zoomValue": "{value, number, percent}",
+    "zoomMenu": "Zoom and download",
     "retry": "Try again",
     "undoMine": "Undo my last mark",
     "rename": "Rename",
     "frameName": "Frame name",
     "frameHint": "Drag to move the frame · double-click to rename",
     "frameResize": "Drag to resize the frame",
+    "eraserSize": "Eraser size",
+    "eraserSizes": {
+      "small": "Small eraser",
+      "medium": "Medium eraser",
+      "large": "Large eraser"
+    },
     "widths": {
       "thin": "Thin pen",
       "medium": "Medium pen",
@@ -2996,7 +3070,30 @@
       "dashed": "Dashed",
       "dotted": "Dotted"
     },
-    "shapeStyle": "Shape style"
+    "shapeStyle": "Shape style",
+    "reveal": "Show",
+    "hide": "Hide",
+    "coverHint": "Tap the tape to see through it; tap again to hide.",
+    "timer": {
+      "minutes": "{n} min",
+      "stop": "Stop the timer",
+      "left": "Time left",
+      "up": "Time's up"
+    },
+    "audioClip": "Listening clip: {name}",
+    "tapeColor": "Tape colour",
+    "tapeColors": {
+      "green": "Green tape",
+      "yellow": "Yellow tape",
+      "pink": "Pink tape",
+      "blue": "Blue tape"
+    },
+    "tapeWidth": "Tape width",
+    "tapeWidths": {
+      "thin": "Thin tape",
+      "medium": "Medium tape",
+      "thick": "Thick tape"
+    }
   },
   "Plans": {
     "title": "Lesson plans",

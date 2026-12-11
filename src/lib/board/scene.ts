@@ -60,6 +60,11 @@ export const shapeItem = z.object({
   size: z.number().finite().positive().max(2000),
   fill: z.enum(FILLS).optional(),
   dash: z.enum(DASHES).optional(),
+  /**
+   * Tape (a line only, its size the strip's width): hides what is under it; a tap makes it see-
+   * through, as in note apps (2026-12-11).
+   */
+  cover: z.enum(["shut", "open"]).optional(),
   ...transform,
 });
 
@@ -110,9 +115,28 @@ export const imageItem = z.object({
   ...transform,
 });
 
-/** What a learner may add when the teacher lets them write: ink, shapes and notes, no pictures. */
+/** A listening clip, uploaded to this session's board files; the teacher plays it for the class. */
+export const audioItem = z.object({
+  id: itemId,
+  kind: z.literal("audio"),
+  fileId: z.uuid(),
+  name: z.string().trim().min(1).max(120),
+  x: num,
+  y: num,
+  w: z.number().finite().positive().max(1e5),
+  h: z.number().finite().positive().max(1e5),
+  ...transform,
+});
+
+/** What a learner may add when the teacher lets them write: ink, shapes and notes, no files. */
 export const learnerItem = z.discriminatedUnion("kind", [strokeItem, shapeItem, noteItem]);
-export const boardItem = z.discriminatedUnion("kind", [strokeItem, shapeItem, noteItem, imageItem]);
+export const boardItem = z.discriminatedUnion("kind", [
+  strokeItem,
+  shapeItem,
+  noteItem,
+  imageItem,
+  audioItem,
+]);
 
 export const frame = z.object({
   name: z.string().trim().min(1).max(60),
@@ -168,13 +192,30 @@ export type ShapeFill = (typeof FILLS)[number];
 export type ShapeDash = (typeof DASHES)[number];
 export type TextStyle = z.infer<typeof textStyle>;
 export type NoteItem = z.infer<typeof noteItem>;
+export type AudioItem = z.infer<typeof audioItem>;
+
+/** Tape: its colours (green, yellow, pink, blue), widths on screen, and how much shows when open. */
+export const TAPE_COLORS = ["#3fbf7f", "#f2b544", "#f07ca8", "#5b9ef0"] as const;
+export const TAPE_WIDTHS = [24, 40, 64] as const;
+export const TAPE_OPEN = 0.3;
 
 /** The ink colours on the toolbar (Hoopo navy, danger red, teal, cinnamon), and the highlighter. */
 export const INKS = ["#1b2540", "#b42318", "#0e7c7f", "#e27a3f"] as const;
 export const HIGHLIGHTER = "#f2a541";
-export const NOTE_FILLS = ["#fdf3d8", "#e9f6f6", "#fff0e6"] as const;
+/** Sticky note papers, light enough for navy text: cream, yellow, orange, pink, purple, blue, green. */
+export const NOTE_FILLS = [
+  "#fdf3d8",
+  "#fde68a",
+  "#fed7aa",
+  "#fbcfe8",
+  "#ddd6fe",
+  "#bfdbfe",
+  "#bbf7d0",
+] as const;
 /** Pen widths on the toolbar, in screen pixels at the zoom the line is drawn. */
 export const PEN_WIDTHS = [2, 4, 8] as const;
+/** The eraser's sizes: how far it reaches from the pointer, in screen pixels. */
+export const ERASER_SIZES = [8, 16, 32] as const;
 
 export const newPage = (id: string, name?: string): Page => ({ id, name, frames: [], items: [] });
 export const emptyBoard = (pageId: string): BoardDoc => ({ v: 2, pages: [newPage(pageId)] });

@@ -1,13 +1,17 @@
 /**
- * Mouse pointers shaped like the tool in hand (pen, highlighter, eraser, lasso, sticky note),
+ * Mouse pointers shaped like the tool in hand (pen, highlighter, tape, lasso, sticky note, and
+ * the eraser's ring),
  * drawn from the same Lucide icons as the toolbar, with a white edge so they show on any page.
  * The hotspot is where the tool touches the board.
  */
 
-const SIZE = 28;
-const k = SIZE / 24;
-
-function cursor(paths: string[], hot: [number, number], fallback: string, fill = "none") {
+function cursor(
+  paths: string[],
+  hot: [number, number],
+  fallback: string,
+  fill = "none",
+  size = 28,
+) {
   const shapes = paths
     .map(
       (d, i) =>
@@ -15,8 +19,8 @@ function cursor(paths: string[], hot: [number, number], fallback: string, fill =
         `<path d="${d}" fill="${i === 0 ? fill : "none"}" stroke="#1b2540" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
     )
     .join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 24 24">${shapes}</svg>`;
-  const [x, y] = hot.map((v) => Math.round(v * k));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24">${shapes}</svg>`;
+  const [x, y] = hot.map((v) => Math.round((v * size) / 24));
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${x} ${y}, ${fallback}`;
 }
 
@@ -27,10 +31,8 @@ const HIGHLIGHTER = [
   "m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4",
   "m9 11-6 6v3h9l3-3",
 ];
-const ERASER = [
-  "M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21",
-  "m5.082 11.09 8.828 8.828",
-];
+/** A short strip of tape, its far end torn; held at the middle of its near end. */
+const TAPE = ["M3 17.5 13.5 7l1.2 2.1 1.4-.7.9 2 1.5-.4-.1 1.6L7.5 22Z"];
 const LASSO = [
   "M3.704 14.467a10 8 0 1 1 3.115 2.375",
   "M7 22a5 5 0 0 1-2-3.994",
@@ -41,9 +43,20 @@ const STICKY = [
   "M15 3v5a1 1 0 0 0 1 1h5",
 ];
 
-/** The pen takes the colour of its ink; the rest look the same whatever is picked. */
-export const penCursor = (ink: string) => cursor(PEN, [2.3, 21.7], "crosshair", ink);
+/** The pen takes the colour of its ink, a little smaller than the rest (it is used most). */
+export const penCursor = (ink: string) => cursor(PEN, [2.3, 21.7], "crosshair", ink, 22);
 export const HIGHLIGHTER_CURSOR = cursor(HIGHLIGHTER, [3, 20], "crosshair", "#f2a541");
-export const ERASER_CURSOR = cursor(ERASER, [5, 18], "cell", "#fff");
-export const LASSO_CURSOR = cursor(LASSO, [7, 22], "crosshair");
+/** The tape takes its colour. */
+export const tapeCursor = (color: string) => cursor(TAPE, [5.2, 19.8], "crosshair", color, 24);
+export const LASSO_CURSOR = cursor(LASSO, [7, 22], "crosshair", "none", 22);
+/** The eraser is a ring as wide as what it rubs out (as in GoodNotes), held at its middle. */
+export function eraserCursor(reach: number) {
+  const size = 2 * reach + 4,
+    c = size / 2;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
+    `<circle cx="${c}" cy="${c}" r="${reach}" fill="rgba(255,255,255,.4)" stroke="#fff" stroke-width="3"/>` +
+    `<circle cx="${c}" cy="${c}" r="${reach}" fill="none" stroke="#1b2540" stroke-width="1.2"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${c} ${c}, cell`;
+}
 export const STICKY_CURSOR = cursor(STICKY, [3, 3], "copy", "#fdf3d8");

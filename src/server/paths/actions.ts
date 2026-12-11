@@ -1,5 +1,6 @@
 "use server";
 
+import { z } from "zod";
 import { announce, changed } from "../realtime/changed";
 import { redirect } from "@/i18n/navigation";
 import { requireStudent, requireTeacher } from "../auth/current";
@@ -10,6 +11,7 @@ import { recordingSchema, saveRecording } from "./progress";
 import { checkSchema, saveStationCheck } from "./station-check";
 import {
   addStationAfter,
+  archiveSource,
   createSource,
   deleteStation,
   moveStation,
@@ -86,6 +88,15 @@ export async function deleteStationAction(form: FormData) {
   if ((await deleteStation(teacherId, text(form, "stationId"))) !== "ok") return;
   await announce();
   sourcePage(form, text(form, "nextId"));
+}
+
+/** Deletes (archives) a whole map; classes already on it keep their path. */
+export async function deleteSourceAction(form: FormData) {
+  const { teacherId } = await requireTeacher();
+  const id = z.uuid().safeParse(text(form, "sourceId"));
+  if (!id.success || !(await archiveSource(teacherId, id.data))) return;
+  await announce();
+  redirect({ href: "/admin/sources", locale: formLocale(form) });
 }
 
 /** Adds or edits an existing class's path. Error keys map to `Admin.paths.errors`. */

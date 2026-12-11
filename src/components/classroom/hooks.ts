@@ -2,6 +2,7 @@
 
 import { RoomEvent, Track, type LocalAudioTrack, type Room } from "livekit-client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ENTER_AFTER, noFaces, placeFaces, type Faces } from "@/lib/face-slots";
 
 const NARROW = "(max-width: 767px)";
 
@@ -98,6 +99,55 @@ export function useActiveSpeaker(candidates: string[], speaking: string[]) {
     return () => clearTimeout(id);
   }, [want, held]);
   return held && candidates.includes(held) ? held : candidates[0];
+}
+
+/**
+ * The faces in view when only `slots` fit (see placeFaces): the talker comes in where the
+ * quietest was. Takes identities; `ids` in the order free places fill.
+ */
+export function useFaceSlots(
+  ids: string[],
+  slots: number,
+  keep: string[],
+  speaking: string[],
+  hands: string[],
+) {
+  const [faces, setFaces] = useState<Faces>(noFaces);
+  const current = useRef<Faces>(noFaces);
+  const talkFrom = useRef(new Map<string, number>());
+  const lastSpoke = useRef<Record<string, number>>({});
+  // Joined, so the effect runs when who is here or talking changes, not on every render.
+  const key = [ids, keep, speaking, hands].map((l) => l.join(",")).join("|");
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      const now = Date.now();
+      for (const id of [...talkFrom.current.keys()])
+        if (!speaking.includes(id)) talkFrom.current.delete(id);
+      for (const id of speaking) {
+        if (!talkFrom.current.has(id)) talkFrom.current.set(id, now);
+        lastSpoke.current[id] = now;
+      }
+      const talking = speaking.filter((id) => now - talkFrom.current.get(id)! >= ENTER_AFTER);
+      const wanted = [...talking, ...hands.filter((id) => !talking.includes(id))];
+      const next = placeFaces(current.current, ids, slots, {
+        keep,
+        wanted,
+        lastSpoke: lastSpoke.current,
+        now,
+      });
+      current.current = next;
+      setFaces(next);
+      // Someone talking is still out of view: look again shortly.
+      if (speaking.some((id) => ids.includes(id) && !next.shown.includes(id)))
+        timer = setTimeout(update, 500);
+    };
+    timer = setTimeout(update, 0);
+    return () => clearTimeout(timer);
+    // `key` stands for ids, keep, speaking and hands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, slots]);
+  return faces.shown;
 }
 
 /** Ticks every `ms` milliseconds, for clocks and timers. */

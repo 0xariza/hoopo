@@ -1,6 +1,6 @@
 "use client";
 
-import type { LucideIcon } from "lucide-react";
+import { Music, type LucideIcon } from "lucide-react";
 import { memo, useEffect, useRef } from "react";
 import { IconTip } from "@/components/ui/icon-tip";
 import { loadFont } from "./fonts";
@@ -16,7 +16,14 @@ import {
   svgTransform,
 } from "@/lib/board/geometry";
 import { shownInk } from "@/lib/board/paper";
-import type { BoardItem, Paper } from "@/lib/board/scene";
+import type { Cue } from "@/lib/board/live";
+import {
+  TAPE_OPEN,
+  type AudioItem,
+  type BoardItem,
+  type Paper,
+  type Point,
+} from "@/lib/board/scene";
 import { FONT_FAMILY, letterSpacing, lineHeight, padOf, styleOf, weightOf } from "@/lib/board/text";
 
 /**
@@ -40,6 +47,17 @@ export function InkPath({
   paper: Paper;
 }) {
   const color = shownInk(i.color, paper);
+  // Tape: a solid strip, see-through once the teacher taps it.
+  if (i.kind === "shape" && i.cover)
+    return (
+      <path
+        data-id={i.id}
+        transform={svgTransform(i)}
+        d={pathOf(i)}
+        fill={color}
+        fillOpacity={i.cover === "open" ? TAPE_OPEN : 1}
+      />
+    );
   const fill = i.kind === "shape" && isClosed(i.shape) && i.fill !== "none" ? i.fill : undefined;
   const head = headOf(i);
   return (
@@ -87,6 +105,75 @@ export const Pictures = memo(function Pictures({
   );
 });
 
+/**
+ * The board's listening clips. The teacher's copy tells the class what it does (`onCue`); a
+ * learner's copy follows the teacher's (`cue`), and can be played on its own too.
+ */
+export function Clips({
+  items,
+  cue,
+  onCue,
+}: {
+  items: BoardItem[];
+  cue?: Cue | null;
+  onCue?: (cue: Cue) => void;
+}) {
+  return items.map((i) =>
+    i.kind === "audio" ? (
+      <Clip key={i.id} item={i} cue={cue?.id === i.id ? cue : null} onCue={onCue} />
+    ) : null,
+  );
+}
+
+function Clip({
+  item: i,
+  cue,
+  onCue,
+}: {
+  item: AudioItem;
+  cue: Cue | null;
+  onCue?: (cue: Cue) => void;
+}) {
+  const el = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    const a = el.current;
+    if (!a || !cue) return;
+    if (Math.abs(a.currentTime - cue.time) > 0.5) a.currentTime = cue.time;
+    // A browser may refuse to play before this learner touched the page: they press play.
+    if (cue.playing) a.play().catch(() => {});
+    else a.pause();
+  }, [cue]);
+  const tell = () => {
+    const a = el.current;
+    if (a && onCue) onCue({ id: i.id, playing: !a.paused, time: a.currentTime });
+  };
+  return (
+    <div
+      data-id={i.id}
+      className="absolute flex flex-col justify-center gap-2 rounded-[16px] border border-hairline bg-white px-4 py-3 text-navy shadow-[0_6px_24px_rgba(27,37,64,.18)]"
+      style={{ left: i.x, top: i.y, width: i.w, height: i.h, transform: cssTransform(i) }}
+    >
+      <p dir="auto" className="flex items-center gap-2 text-sm font-semibold">
+        <Music aria-hidden size={16} className="shrink-0 text-teal" />
+        <span className="truncate">{i.name}</span>
+      </p>
+      {/* data-ui: pressing the player plays it, rather than picking the card up. */}
+      <audio
+        ref={el}
+        data-ui
+        controls
+        preload="metadata"
+        src={`/api/files/${i.fileId}`}
+        aria-label={i.name}
+        className="h-10 w-full"
+        onPlay={tell}
+        onPause={tell}
+        onSeeked={tell}
+      />
+    </div>
+  );
+}
+
 export function ToolButton({
   icon: Icon,
   label,
@@ -96,10 +183,13 @@ export function ToolButton({
   wide,
   tip,
   dot,
+  trailing: Trailing,
   onClick,
 }: {
   icon: LucideIcon;
   label: string;
+  /** A small icon after the label (a chevron: the button opens a menu). */
+  trailing?: LucideIcon;
   pressed?: boolean;
   expanded?: boolean;
   disabled?: boolean;
@@ -114,16 +204,16 @@ export function ToolButton({
   return (
     <button
       type="button"
-      aria-label={wide ? undefined : label}
-      // The label shows beside the icon when wide (in full on hover, if cut short).
-      title={wide ? label : undefined}
+      // Wide: the label shows beside the icon; a tip, when given, says what it is for.
+      aria-label={wide ? (tip ? `${tip}: ${label}` : undefined) : label}
+      title={wide ? (tip ?? label) : undefined}
       aria-pressed={pressed}
       aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
       className={`group relative flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-[12px] transition-colors duration-150 disabled:opacity-40 ${wide ? "px-3 text-sm font-semibold" : ""} ${pressed ? "bg-white text-navy" : "text-white hover:bg-white/12"}`}
     >
-      <Icon aria-hidden size={20} />
+      <Icon aria-hidden size={18} />
       {dot && (
         <span
           aria-hidden="true"
@@ -132,7 +222,10 @@ export function ToolButton({
         />
       )}
       {wide ? (
-        <span className="max-w-40 truncate">{label}</span>
+        <>
+          <span className="max-w-40 truncate">{label}</span>
+          {Trailing && <Trailing aria-hidden size={14} className="-ms-1 opacity-70" />}
+        </>
       ) : (
         // No label over the button's own open menu.
         !expanded && <IconTip text={tip ?? label} hidden below />
@@ -170,10 +263,20 @@ export function FileItem({
 }
 
 /** A sticky note or a line of text; double-click (or a new note) edits it in place. */
+/** The caret position under a screen point, in browsers old and new. */
+function caretRangeAt([x, y]: Point): Range | null {
+  const pos = document.caretPositionFromPoint?.(x, y);
+  if (!pos) return document.caretRangeFromPoint?.(x, y) ?? null;
+  const range = document.createRange();
+  range.setStart(pos.offsetNode, pos.offset);
+  return range;
+}
+
 export function Note({
   item,
   editing,
   fresh,
+  at,
   paper,
   onDone,
 }: {
@@ -183,6 +286,8 @@ export function Note({
   editing: boolean;
   /** Select the whole text (a new note's placeholder); otherwise the caret goes to the end. */
   fresh: boolean;
+  /** The press that opened it (on screen): the caret goes there. */
+  at?: Point | null;
   onDone: (text: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -193,14 +298,17 @@ export function Note({
     // pointerdown that made or opened this note, and would take the focus straight back.
     const id = requestAnimationFrame(() => {
       el.focus();
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      if (!fresh) range.collapse(false);
+      let range = !fresh && at ? caretRangeAt(at) : null;
+      if (!range || !el.contains(range.startContainer)) {
+        range = document.createRange();
+        range.selectNodeContents(el);
+        if (!fresh) range.collapse(false);
+      }
       getSelection()?.removeAllRanges();
       getSelection()?.addRange(range);
     });
     return () => cancelAnimationFrame(id);
-  }, [editing, fresh]);
+  }, [editing, fresh, at]);
   const s = styleOf(item);
   const pad = padOf(item);
   useEffect(() => void loadFont(s.font), [s.font]);

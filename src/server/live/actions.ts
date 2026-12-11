@@ -13,6 +13,7 @@ import {
   removeFromRoom,
   roomParticipants,
   setAttributes,
+  setScreenShare,
 } from "./livekit";
 import { teacherLevelCheck, visitorLevelCheck } from "./level-check";
 import { guestRoom, isGuestIdentity, newGuestIdentity } from "./guest";
@@ -169,5 +170,24 @@ export async function setTurnAction(id: string, who: string, on: boolean) {
       await Promise.all(others.map((p) => setAttributes(session, p.identity, { turn: "" })));
     }
     await setAttributes(session, target.data, on ? { hand: "", turn: "1" } : { turn: "" });
+  });
+}
+
+/**
+ * Lets a learner share their screen, or takes it back. Only one learner may at a time: allowing
+ * one takes it back from the other (and stops their share).
+ */
+export async function setShareAction(id: string, who: string, on: boolean) {
+  const target = identity.safeParse(who);
+  if (!target.success) return { ok: false, error: "failed" } as const;
+  return moderate(id, async (session) => {
+    const learners = (await roomParticipants(session)).filter((p) => p.role !== "teacher");
+    // Not a learner in the room (Mona herself, or gone): Mona's own rights never change here.
+    if (!learners.some((p) => p.identity === target.data)) return;
+    if (on) {
+      const others = learners.filter((p) => p.identity !== target.data && p.share);
+      await Promise.all(others.map((p) => setScreenShare(session, p.identity, false)));
+    }
+    await setScreenShare(session, target.data, on);
   });
 }

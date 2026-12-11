@@ -33,7 +33,7 @@ const blank: ClassFormDefaults = {
   nameEn: null,
   level: "A1",
   type: "group",
-  capacity: 3,
+  billing: "course",
   sessionCount: 12,
   sessionMinutes: 90,
   slots: [],

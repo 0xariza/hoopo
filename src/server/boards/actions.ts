@@ -31,7 +31,7 @@ export async function saveBoardAction(id: string, doc: unknown): Promise<SaveRes
     : { ok: false, error: "notFound" };
 }
 
-/** One page image (a photo, or a PDF page the browser rendered) for a session's board. */
+/** One page image (a photo, or a PDF page the browser rendered) or listening clip for a session's board. */
 export async function uploadBoardImageAction(id: string, form: FormData): Promise<UploadResult> {
   const teacher = await requireTeacher();
   const session = sessionId.safeParse(id);
@@ -39,7 +39,7 @@ export async function uploadBoardImageAction(id: string, form: FormData): Promis
     return { ok: false, error: "notFound" };
   const uploads = uploadedFiles(form, "file").slice(0, 1);
   if (!uploads.length) return { ok: false, error: "invalid" };
-  if (!uploads[0].type.startsWith("image/")) return { ok: false, error: "file_type" };
+  if (!/^(image|audio)\//.test(uploads[0].type)) return { ok: false, error: "file_type" };
   const error = checkUploads(uploads);
   if (error) return { ok: false, error };
   const [fileId] = await storeFiles(teacher.id, uploads);

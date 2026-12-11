@@ -82,8 +82,9 @@ export function Tile({
   const small = size !== "large";
   const [box, boxSize] = useBoxSize<HTMLElement>();
   const [video, setVideo] = useState<{ width: number; height: number } | null>(null);
-  // A screen is never cropped. Thumbnails always fill; big tiles fill only when the shapes match.
-  const fit = isShare ? "contain" : small ? "cover" : videoFit(boxSize, video);
+  // A screen is never cropped, nor is anyone's camera: a tile fills only when the shapes match, so
+  // a phone held upright shows whole (with dark sides), not zoomed in.
+  const fit = isShare ? "contain" : videoFit(boxSize, video);
 
   return (
     <figure
@@ -151,7 +152,10 @@ export function Tile({
             !small && <Mic aria-hidden size={16} className="shrink-0" />
           ))}
         <span className="truncate">{name}</span>
-        {!self && !isShare && <QualityIcon quality={quality} small={small} />}
+        {/* Only a weak or lost line is marked: a good one needs nothing on screen. */}
+        {!self && !isShare && (quality === ConnectionQuality.Poor || lost) && (
+          <QualityIcon quality={quality} small={small} />
+        )}
       </figcaption>
 
       {lost && (

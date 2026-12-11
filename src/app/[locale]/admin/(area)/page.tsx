@@ -155,7 +155,7 @@ async function Dashboard() {
         </div>
         <TodayTimeline sessions={classesToday} freeSessions={levelChecksToday} now={now} />
         <div className="max-lg:order-2 lg:col-span-4">
-          <BookedLevelChecks booked={booked} freeSeats={stats.freeSeats} now={now} />
+          <BookedLevelChecks booked={booked} now={now} />
         </div>
       </div>
     </div>

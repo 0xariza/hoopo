@@ -16,7 +16,7 @@ import { getSettings } from "./settings";
 export type InvoiceRow = {
   id: string;
   number: number;
-  kind: "monthly" | "course";
+  kind: "monthly" | "course" | "sessions";
   period: string | null;
   status: "draft" | "issued" | "void";
   studentId: string;

@@ -5,13 +5,15 @@ import { changed } from "../realtime/changed";
 import { z } from "zod";
 import { db } from "@/db";
 import { invoices } from "@/db/schema";
+import { redirect } from "@/i18n/navigation";
 import { tehranDateKey } from "@/lib/format";
 import { requireStudent, requireTeacher } from "../auth/current";
 import { checkUploads, deleteFiles, storeFiles, uploadedFiles } from "../files/storage";
-import { fieldErrors, text } from "../forms";
+import { fieldErrors, formLocale, text } from "../forms";
 import {
   addAdjustment,
   adjustmentSchema,
+  draftSessions,
   issueInvoices,
   removeAdjustment,
   setExempt,
@@ -30,7 +32,7 @@ import {
   tomanField,
 } from "./payments";
 import { REJECT_REASONS } from "./reasons";
-import { saveSettings, settingsSchema } from "./settings";
+import { getSettings, saveSettings, settingsSchema } from "./settings";
 import { studentOf } from "./learner";
 
 /** Error keys map to messages under `Admin.finance.errors` / `Student.bills.errors`. */
@@ -57,6 +59,20 @@ export async function issueInvoicesAction(
   const issued = await issueInvoices(teacherId, ids.data);
   for (const id of issued) await notifyIssued(id);
   return done();
+}
+
+/** The teacher bills a learner's held sessions now (e.g. they left) instead of at the class's end. */
+export async function draftSessionsAction(form: FormData): Promise<void> {
+  const { teacherId } = await requireTeacher();
+  const ids = z
+    .object({ classId: z.uuid(), studentId: z.uuid() })
+    .safeParse({ classId: text(form, "classId"), studentId: text(form, "studentId") });
+  if (!ids.success) return;
+  const id = await draftSessions(teacherId, ids.data.classId, ids.data.studentId);
+  if (!id) return changed();
+  if ((await getSettings(db, teacherId)).autoIssue) await notifyIssued(id);
+  await changed();
+  redirect({ href: `/admin/finance/invoices/${id}`, locale: formLocale(form) });
 }
 
 export async function voidInvoiceAction(

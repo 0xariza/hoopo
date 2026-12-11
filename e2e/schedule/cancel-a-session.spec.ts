@@ -43,7 +43,7 @@ test.describe("Moving and cancelling", () => {
     await page.goto("/en/app/schedule?w=1");
     await showDay(page, monday);
     await expect(page.getByRole("region", { name: dateLabel(monday) })).toContainText(
-      "Cancelled: “I'm unwell” · not charged",
+      "Cancelled by the teacher: “I'm unwell” · not charged",
     );
   });
 });

@@ -9,6 +9,7 @@ import {
   classes,
   classSlots,
   enrollments,
+  invoices,
   levelCheckSlots,
   sessionParticipants,
   sessions,
@@ -16,6 +17,7 @@ import {
   teacherLearners,
 } from "@/db/schema";
 import { fromTehranTime } from "@/lib/format";
+import { freeLearnerCancels } from "@/lib/learner-cancels";
 import { formatClock, parseClock, type Weekday } from "@/lib/schedule";
 import { sessionPhase, type SessionPhase } from "@/lib/session-phase";
 import type { CefrLevel, ClassState } from "./classes";
@@ -38,6 +40,9 @@ export type SessionRow = {
   endsAt: Date;
   phase: SessionPhase;
   cancelReason: string | null;
+  /** Who cancelled it, and for a learner's cancel whether it is charged (after the month's free one). */
+  cancelledBy: "teacher" | "learner" | null;
+  cancelCharged: boolean;
   /** Number of the cancelled session this make-up replaces. */
   replacesNumber: number | null;
   /** Attendance once held. */
@@ -60,7 +65,9 @@ export type ClassDetail = {
   nameEn: string | null;
   level: CefrLevel;
   type: "private" | "group";
-  capacity: number;
+  billing: "session" | "course";
+  /** Any invoice (a voided one too) was made for the class. */
+  hasInvoices: boolean;
   sessionCount: number;
   sessionMinutes: number;
   startsOn: string;
@@ -84,7 +91,7 @@ export async function getClassDetail(
     .from(classes)
     .where(and(eq(classes.id, id), eq(classes.teacherId, teacherId)));
   if (!cls) return null;
-  const [slotRows, sessionRows, places] = await Promise.all([
+  const [slotRows, sessionRows, places, [invoiced]] = await Promise.all([
     db.select().from(classSlots).where(eq(classSlots.classId, id)).orderBy(asc(classSlots.weekday)),
     db.select().from(sessions).where(eq(sessions.classId, id)).orderBy(asc(sessions.startsAt)),
     db
@@ -109,6 +116,7 @@ export async function getClassDetail(
       )
       .where(eq(enrollments.classId, id))
       .orderBy(asc(enrollments.startedAt)),
+    db.select({ id: invoices.id }).from(invoices).where(eq(invoices.classId, id)).limit(1),
   ]);
   const ids = sessionRows.map((s) => s.id);
   const [marks, invited, given] = ids.length
@@ -144,6 +152,7 @@ export async function getClassDetail(
         .map(async (s) => [s.id, await minutesInRoom(s)] as const),
     ),
   );
+  const freeCancels = freeLearnerCancels(sessionRows);
   const rows: SessionRow[] = sessionRows.map((s) => {
     const mine = marks.filter((m) => m.sessionId === s.id);
     const people = invited.filter((p) => p.sessionId === s.id);
@@ -155,6 +164,8 @@ export async function getClassDetail(
       endsAt: s.endsAt,
       phase: sessionPhase(s, now),
       cancelReason: s.cancelReason,
+      cancelledBy: s.cancelledBy,
+      cancelCharged: s.cancelledBy === "learner" && !freeCancels.has(s.id),
       replacesNumber: s.replacesSessionId ? (numberOf.get(s.replacesSessionId) ?? null) : null,
       counts:
         s.status === "held"
@@ -188,7 +199,7 @@ export async function getClassDetail(
     ? "archived"
     : scheduled === 0
       ? "finished"
-      : active.length >= cls.capacity
+      : cls.type === "private" && active.length >= 1
         ? "full"
         : "open";
 
@@ -198,7 +209,8 @@ export async function getClassDetail(
     nameEn: cls.nameEn,
     level: cls.level,
     type: cls.type,
-    capacity: cls.capacity,
+    billing: cls.billing,
+    hasInvoices: Boolean(invoiced),
     sessionCount: cls.sessionCount,
     sessionMinutes: cls.sessionMinutes,
     startsOn: cls.startsOn,
@@ -241,20 +253,32 @@ export const cancelSchema = z.object({
     .trim()
     .max(200, "reason")
     .transform((v) => v || null),
+  by: z.enum(["teacher", "learner"]).default("teacher"),
 });
 
-/** The teacher cancels a session that hasn't started. Cancelled sessions are never charged. */
+/**
+ * The teacher cancels a session that hasn't started, saying who called it off. A teacher's cancel
+ * is never charged; a private learner's is free once a Jalali month (see billing). In a group
+ * class it is always the teacher's.
+ */
 export async function cancelSession(
   teacherId: string,
   sessionId: string,
   reason: string | null,
+  by: "teacher" | "learner" = "teacher",
   now = new Date(),
 ): Promise<boolean> {
-  const [s] = await db.select().from(sessions).where(own(teacherId, sessionId));
+  const [s] = await db
+    .select({ session: sessions, type: classes.type })
+    .from(sessions)
+    .innerJoin(classes, eq(classes.id, sessions.classId))
+    .where(own(teacherId, sessionId))
+    .then((r) => r.map((x) => ({ ...x.session, type: x.type })));
   if (!s || sessionPhase(s, now) !== "upcoming") return false;
+  const cancelledBy = s.type === "private" ? by : "teacher";
   const rows = await db
     .update(sessions)
-    .set({ status: "cancelled", cancelReason: reason, pathStationId: null })
+    .set({ status: "cancelled", cancelReason: reason, cancelledBy, pathStationId: null })
     .where(and(eq(sessions.id, sessionId), eq(sessions.status, "scheduled")))
     .returning({ id: sessions.id });
   if (rows.length) await reassignSessions(db, s.classId);

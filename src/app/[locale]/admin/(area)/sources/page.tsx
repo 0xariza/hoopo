@@ -10,6 +10,7 @@ import {
 import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { DeleteSource } from "@/components/admin/sources/delete-source";
 import { buttonClass } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
@@ -60,7 +61,7 @@ async function Sources() {
             const full = s.state === "complete";
             const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
             return (
-              <li key={s.id}>
+              <li key={s.id} className="relative">
                 <Link
                   href={`/admin/sources/${s.id}`}
                   className={`flex h-full flex-col gap-4 rounded-[20px] border bg-white p-5 transition-colors hover:border-brand ${full ? "border-hairline" : "border-[#f6cfb5]"}`}
@@ -69,7 +70,7 @@ async function Sources() {
                     <span className="grid size-12 shrink-0 place-items-center rounded-card bg-mist text-brand">
                       <BookOpen aria-hidden size={22} />
                     </span>
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 flex-1 pe-10">
                       <span className="block text-lg font-bold [overflow-wrap:anywhere] text-ocean">
                         <bdi>{s.title}</bdi>
                       </span>
@@ -160,6 +161,9 @@ async function Sources() {
                     </span>
                   </span>
                 </Link>
+                <div className="absolute end-3 top-3">
+                  <DeleteSource id={s.id} title={s.title} />
+                </div>
               </li>
             );
           })}

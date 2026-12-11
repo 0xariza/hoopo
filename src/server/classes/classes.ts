@@ -7,7 +7,10 @@ import {
   classSlots,
   enrollments,
   invoices,
+  payments,
+  receipts,
   sessions,
+  studentCredits,
   students,
   teacherLearners,
 } from "@/db/schema";
@@ -36,7 +39,6 @@ import { findClash, isOverlapError, type ClashWith } from "./clash";
 export const cefrLevels = cefrLevelEnum.enumValues;
 export type CefrLevel = (typeof cefrLevels)[number];
 export const SESSION_LENGTHS = [30, 45, 60, 75, 90, 120] as const;
-export const MAX_GROUP_CAPACITY = 4;
 
 type Db = typeof db;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -79,6 +81,7 @@ const detailsShape = {
     .refine((v) => v === null || v.length >= 2, "nameEn"),
   level: z.enum(cefrLevels, "level"),
   price: money,
+  billing: z.enum(["session", "course"], "billing"),
   description: z
     .string()
     .trim()
@@ -125,7 +128,6 @@ export const newClassSchema = z
     ...detailsShape,
     ...scheduleShape,
     type: z.enum(["private", "group"], "type"),
-    capacity: z.coerce.number().int().min(1).max(MAX_GROUP_CAPACITY),
     studentIds: jsonArray(z.uuid(), "studentIds"),
     fromClassId: z.uuid().optional(),
     /** The class path from the wizard's path step; empty for no path. */
@@ -141,13 +143,16 @@ export const newClassSchema = z
       }),
   })
   .transform((v, ctx) => {
-    const capacity = v.type === "private" ? 1 : v.capacity;
-    if (v.type === "group" && capacity < 2)
-      ctx.addIssue({ code: "custom", path: ["capacity"], message: "capacity" });
     const slots = checkSchedule(v, ctx);
-    if (v.studentIds.length > capacity)
+    if (v.type === "private" && v.studentIds.length > 1)
       ctx.addIssue({ code: "custom", path: ["studentIds"], message: "tooMany" });
-    return { ...v, capacity, isPublic: v.type === "group" && v.isPublic, slots };
+    const group = v.type === "group";
+    return {
+      ...v,
+      billing: group ? v.billing : ("session" as const),
+      isPublic: group && v.isPublic,
+      slots,
+    };
   });
 
 /** A new schedule for the sessions still to come; `startsOn` is the first day it applies. */
@@ -161,7 +166,7 @@ export type NewClass = z.output<typeof newClassSchema>;
 
 export const editClassSchema = z.object({
   ...detailsShape,
-  capacity: z.coerce.number().int().min(1).max(MAX_GROUP_CAPACITY),
+  type: z.enum(["private", "group"], "type"),
 });
 
 export type EditClass = z.output<typeof editClassSchema>;
@@ -208,7 +213,7 @@ export async function createClass(
           nameEn: input.nameEn,
           level: input.level,
           type: input.type,
-          capacity: input.capacity,
+          billing: input.billing,
           sessionCount: input.sessionCount,
           sessionMinutes: input.sessionMinutes,
           startsOn: input.startsOn,
@@ -277,9 +282,9 @@ export async function placeLearner(
 ): Promise<PlaceResult> {
   const [cls] = await tx
     .select({
-      capacity: classes.capacity,
       archivedAt: classes.archivedAt,
       type: classes.type,
+      billing: classes.billing,
       fee: classes.priceToman,
     })
     .from(classes)
@@ -317,7 +322,7 @@ export async function placeLearner(
       ),
     );
   if (already) return { ok: false, error: "already" };
-  if (taken.n >= cls.capacity) return { ok: false, error: "full" };
+  if (cls.type === "private" && taken.n >= 1) return { ok: false, error: "full" };
 
   await tx.insert(enrollments).values({ classId, studentId, startedAt: now });
   if (learner.status === "lead") {
@@ -329,9 +334,9 @@ export async function placeLearner(
       })
       .where(mine);
   }
-  // A group's whole-course fee is issued the moment the learner takes a seat.
+  // A whole-course fee is issued the moment the learner takes a seat.
   const invoiceId =
-    cls.type === "group"
+    cls.billing === "course"
       ? await createCourseInvoice(tx, teacherId, classId, studentId, cls.fee, now)
       : null;
   return { ok: true, invoiceId };
@@ -412,36 +417,43 @@ export async function moveLearner(
   }
 }
 
-/** Edits what can change after creation. Capacity can't drop below the learners already in it. */
+/**
+ * Edits what can change after creation, type and billing included. A private class keeps at most
+ * one learner and is paid per session. Existing invoices stay as they are.
+ * shortcut: type and billing change even after invoices (temporary, while data is repaired); bring
+ * back a lock once the data is clean.
+ */
 export async function updateClass(
   teacherId: string,
   id: string,
   input: EditClass,
-): Promise<{ ok: true } | { ok: false; error: "not_found" | "capacity" }> {
+): Promise<{ ok: true } | { ok: false; error: "not_found" | "tooMany" }> {
   return db.transaction(async (tx) => {
     const [cls] = await tx
-      .select({ type: classes.type })
+      .select({ id: classes.id })
       .from(classes)
       .where(and(eq(classes.id, id), eq(classes.teacherId, teacherId)))
       .for("update");
     if (!cls) return { ok: false, error: "not_found" };
-    const capacity = cls.type === "private" ? 1 : input.capacity;
-    const [taken] = await tx
-      .select({ n: count() })
-      .from(enrollments)
-      .where(and(eq(enrollments.classId, id), eq(enrollments.status, "active")));
-    if ((cls.type === "group" && capacity < 2) || capacity < taken.n)
-      return { ok: false, error: "capacity" };
+    const group = input.type === "group";
+    if (!group) {
+      const [taken] = await tx
+        .select({ n: count() })
+        .from(enrollments)
+        .where(and(eq(enrollments.classId, id), eq(enrollments.status, "active")));
+      if (taken.n > 1) return { ok: false, error: "tooMany" };
+    }
     await tx
       .update(classes)
       .set({
         nameFa: input.nameFa,
         nameEn: input.nameEn,
         level: input.level,
-        capacity,
+        type: input.type,
+        billing: group ? input.billing : "session",
         priceToman: input.price,
         description: input.description,
-        isPublic: cls.type === "group" && input.isPublic,
+        isPublic: group && input.isPublic,
       })
       .where(eq(classes.id, id));
     return { ok: true };
@@ -561,6 +573,8 @@ export async function deleteClass(
   teacherId: string,
   id: string,
   now = new Date(),
+  /** shortcut: temporary data-repair tool, deletes even a class with history; remove once data is clean. */
+  force = false,
 ): Promise<{ ok: true } | { ok: false; error: "not_found" | "has_history" }> {
   return db.transaction(async (tx) => {
     const [cls] = await tx
@@ -573,7 +587,16 @@ export async function deleteClass(
       .where(and(eq(classes.id, id), eq(classes.teacherId, teacherId)))
       .for("update");
     if (!cls) return { ok: false, error: "not_found" };
-    if (cls.history) return { ok: false, error: "has_history" };
+    if (cls.history && !force) return { ok: false, error: "has_history" };
+    // Invoices, their payments and receipts don't cascade. Credit spent on them goes back to the
+    // learner; an overpayment stays (its money wasn't for this class) and just loses the link.
+    const billed = tx.select({ id: invoices.id }).from(invoices).where(eq(invoices.classId, id));
+    await tx
+      .delete(studentCredits)
+      .where(and(inArray(studentCredits.invoiceId, billed), eq(studentCredits.reason, "applied")));
+    await tx.delete(receipts).where(inArray(receipts.invoiceId, billed));
+    await tx.delete(payments).where(inArray(payments.invoiceId, billed));
+    await tx.delete(invoices).where(eq(invoices.classId, id));
     await tx.delete(classes).where(eq(classes.id, id));
     return { ok: true };
   });
@@ -587,7 +610,7 @@ export type ClassCard = {
   nameEn: string | null;
   level: CefrLevel;
   type: "private" | "group";
-  capacity: number;
+  billing: "session" | "course";
   taken: number;
   isPublic: boolean;
   state: ClassState;
@@ -596,15 +619,16 @@ export type ClassCard = {
   learnerIds: string[];
 };
 
-function stateOf(c: {
+/** Only a private class fills up: a group takes any number of learners. */
+export function stateOf(c: {
   archivedAt: Date | null;
   scheduled: number;
   taken: number;
-  capacity: number;
+  type: "private" | "group";
 }): ClassState {
   if (c.archivedAt) return "archived";
   if (c.scheduled === 0) return "finished";
-  return c.taken >= c.capacity ? "full" : "open";
+  return c.type === "private" && c.taken >= 1 ? "full" : "open";
 }
 
 /** Every class of this teacher with its seats and state, newest first. */
@@ -616,7 +640,7 @@ export async function listClasses(teacherId: string): Promise<ClassCard[]> {
       nameEn: classes.nameEn,
       level: classes.level,
       type: classes.type,
-      capacity: classes.capacity,
+      billing: classes.billing,
       isPublic: classes.isPublic,
       archivedAt: classes.archivedAt,
       // Qualified by hand: Drizzle leaves columns unqualified in single-table selects.
@@ -644,7 +668,7 @@ export async function listClasses(teacherId: string): Promise<ClassCard[]> {
     return {
       ...r,
       taken: mine.length,
-      state: stateOf({ archivedAt, scheduled, taken: mine.length, capacity: r.capacity }),
+      state: stateOf({ archivedAt, scheduled, taken: mine.length, type: r.type }),
       slots: slotRows
         .filter((s) => s.classId === r.id)
         .map((s) => ({
@@ -719,7 +743,7 @@ export async function nextCourseDefaults(
     nameEn: cls.nameEn,
     level,
     type: cls.type,
-    capacity: cls.capacity,
+    billing: cls.billing,
     sessionCount: cls.sessionCount,
     sessionMinutes: cls.sessionMinutes,
     slots,
@@ -731,7 +755,7 @@ export async function nextCourseDefaults(
   };
 }
 
-/** A teacher's public group classes that still have seats and sessions ahead, for their page. */
+/** A teacher's public group classes that still have sessions ahead, for their page. */
 export async function listFormingGroups(teacherId: string) {
   const cards = await listClasses(teacherId);
   const forming = cards.filter((c) => c.type === "group" && c.isPublic && c.state === "open");
@@ -751,7 +775,6 @@ export async function listFormingGroups(teacherId: string) {
     nameEn: c.nameEn,
     level: c.level,
     slots: c.slots,
-    free: c.capacity - c.taken,
     startsOn: starts.find((s) => s.id === c.id)!.startsOn,
   }));
 }

@@ -3,6 +3,7 @@
 import { ArrowsClockwise, Clock, Phone, Plus, VideoCamera } from "@phosphor-icons/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useActionState, useState, type ReactNode } from "react";
+import { CancelledByField } from "@/components/admin/classes/cancelled-by-field";
 import { LinkPanel } from "@/components/admin/learners/link-panel";
 import { ErrorAlert } from "@/components/ui/alert";
 import { JoinLink } from "@/components/classroom/join-link";
@@ -209,7 +210,10 @@ function Details({ item, data, onClose, onSelect }: Props & { item: CalendarItem
   );
 }
 
-/** Cancels a session (never charged) or a level-check booking (the time opens again). */
+/**
+ * Cancels a session (a private one says who called it off: see billing) or a level-check booking
+ * (the time opens again).
+ */
 function Cancel({ item, data, onClose, onSelect }: Props & { item: CalendarItem }) {
   const t = useTranslations("Admin.schedule");
   const text = useItemText(item, data);
@@ -235,7 +239,7 @@ function Cancel({ item, data, onClose, onSelect }: Props & { item: CalendarItem 
         {isSession ? (
           <>
             <input type="hidden" name="sessionId" value={item.id} />
-            <p>{t("cancelLead")}</p>
+            {item.session.type === "private" ? <CancelledByField /> : <p>{t("cancelLead")}</p>}
             <Field
               label={t("reason")}
               hint={t("reasonHint")}

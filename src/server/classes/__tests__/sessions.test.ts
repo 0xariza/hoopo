@@ -52,7 +52,7 @@ async function setup() {
       nameEn: "Morning A2",
       level: "A2",
       type: "group",
-      capacity: "3",
+      billing: "course",
       sessionCount: "4",
       sessionMinutes: "90",
       slots: JSON.stringify([
@@ -118,8 +118,10 @@ describe("classOverview", () => {
 describe("cancelSession", () => {
   it("cancels only sessions that haven't started", async () => {
     const { first } = await setup();
-    expect(await cancelSession(tid, first.id, null, at("2026-10-24", "08:10"))).toBe(false);
-    expect(await cancelSession(tid, first.id, "I'm unwell", now)).toBe(true);
+    expect(await cancelSession(tid, first.id, null, "teacher", at("2026-10-24", "08:10"))).toBe(
+      false,
+    );
+    expect(await cancelSession(tid, first.id, "I'm unwell", "teacher", now)).toBe(true);
     const [row] = await db.select().from(sessions).where(eq(sessions.id, first.id));
     expect(row).toMatchObject({ status: "cancelled", cancelReason: "I'm unwell" });
   });
@@ -168,7 +170,7 @@ describe("addMakeup", () => {
 
   it("adds a make-up for chosen learners, replacing a cancelled session", async () => {
     const { classId, first, a } = await setup();
-    await cancelSession(tid, first.id, null, now);
+    await cancelSession(tid, first.id, null, "teacher", now);
     const r = await addMakeup(
       tid,
       input({ classId, studentIds: [a], replacesSessionId: first.id }),
@@ -305,7 +307,7 @@ describe("moveSession", () => {
       ok: false,
       error: "not_movable",
     });
-    await cancelSession(tid, second.id, null, now);
+    await cancelSession(tid, second.id, null, "teacher", now);
     expect(await move(second.id, "2026-10-27", "10:00")).toEqual({
       ok: false,
       error: "not_movable",
@@ -334,7 +336,7 @@ describe("another teacher", () => {
     const ali = await createUser(db, { phone: "+989120000009", role: "teacher" });
     const other = (await createTeacher(db, ali.id)).id;
     expect(await getClassDetail(other, classId, now)).toBeNull();
-    expect(await cancelSession(other, first.id, null, now)).toBe(false);
+    expect(await cancelSession(other, first.id, null, "teacher", now)).toBe(false);
     expect(
       await moveSession(
         other,

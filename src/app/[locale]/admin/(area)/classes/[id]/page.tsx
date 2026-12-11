@@ -72,25 +72,23 @@ async function ClassView({
     listCandidates(teacherId),
     listClasses(teacherId),
     getClassPath(teacherId, cls.id),
-    cls.type === "group" && isRunningState(cls.state)
+    cls.billing === "course" && isRunningState(cls.state)
       ? Promise.all(
           cls.learners.map(
             async (l) => [l.id, await moveCreditProposal(teacherId, cls.id, l.id)] as const,
           ),
         )
       : Promise.resolve([]),
-    cls.type === "group" ? listInvoiceRows(teacherId, now) : Promise.resolve([]),
+    cls.billing === "course" ? listInvoiceRows(teacherId, now) : Promise.resolve([]),
     searchParams,
   ]);
   const n = (v: number) => formatNumber(v, locale);
   const daysShort = t.raw("weekdaysShort") as string[];
   const running = isRunningState(cls.state);
-  const free = cls.capacity - cls.learners.length;
   const last = cls.sessions.filter((s) => s.phase !== "cancelled").at(-1);
   const title = classTitle(cls, locale);
   const schedule = scheduleText(cls.slots, daysShort, t("and"), locale);
-  const stateLabel =
-    cls.state === "open" ? t("detail.freeSeats", { count: free }) : t(`state.${cls.state}`);
+  const stateLabel = t(`state.${cls.state}`);
   const targets = cards
     .filter((c) => c.id !== cls.id && (c.state === "open" || c.state === "full"))
     .map((c) => ({
@@ -98,7 +96,7 @@ async function ClassView({
       name: classTitle(c, locale),
       level: c.level,
       schedule: scheduleText(c.slots, daysShort, t("and"), locale),
-      free: c.capacity - c.taken,
+      full: c.state === "full",
     }));
   const dues = Object.fromEntries(
     invoices
@@ -108,7 +106,6 @@ async function ClassView({
   const details: [string, string][] = [
     [t("detail.level"), `${cls.level} · ${t(`levels.${cls.level}`)}`],
     [t("detail.type"), t(`type.${cls.type}`)],
-    [t("detail.capacity"), t("detail.capacityValue", { count: cls.capacity })],
     [t("detail.starts"), formatDate(fromTehranTime(cls.startsOn, "12:00"), locale)],
     [t("detail.schedule"), schedule],
     [
@@ -120,9 +117,14 @@ async function ClassView({
     ],
     [
       t("detail.price"),
-      cls.type === "private"
-        ? t("detail.pricePrivate", { amount: formatToman(cls.priceToman, locale) })
-        : t("detail.priceGroup", { amount: formatToman(cls.priceToman, locale) }),
+      t(
+        cls.type === "private"
+          ? "detail.pricePrivate"
+          : cls.billing === "session"
+            ? "detail.priceGroupSession"
+            : "detail.priceGroup",
+        { amount: formatToman(cls.priceToman, locale) },
+      ),
     ],
   ];
   if (cls.type === "group")
@@ -151,7 +153,6 @@ async function ClassView({
       <Roster
         classId={cls.id}
         className={title}
-        capacity={cls.capacity}
         canAdd={cls.state === "open"}
         running={running}
         learners={cls.learners}
@@ -192,7 +193,7 @@ async function ClassView({
   );
 
   return (
-    <SessionActionsProvider learners={cls.learners} serverNow={now.getTime()}>
+    <SessionActionsProvider learners={cls.learners} classType={cls.type} serverNow={now.getTime()}>
       <BackLink href="/admin/classes" label={t("back")} />
       <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:gap-x-4">
         <span

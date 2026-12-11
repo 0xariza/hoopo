@@ -30,7 +30,7 @@ type Demo = {
   nameEn: string;
   level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
   type: "private" | "group";
-  capacity: number;
+  billing: "session" | "course";
   slots: { weekday: Weekday; minutes: number }[];
   sessionCount: number;
   minutes: number;
@@ -102,7 +102,7 @@ export async function seedDemoClasses(now = new Date()) {
       nameEn: "Morning A2",
       level: "A2",
       type: "group",
-      capacity: 3,
+      billing: "course",
       slots: [
         { weekday: 0, minutes: 10 * 60 + 30 },
         { weekday: 2, minutes: 10 * 60 + 30 },
@@ -120,7 +120,7 @@ export async function seedDemoClasses(now = new Date()) {
       nameEn: "Speaking B1",
       level: "B1",
       type: "group",
-      capacity: 3,
+      billing: "course",
       slots: [{ weekday: 4, minutes: 12 * 60 }],
       sessionCount: 8,
       minutes: 60,
@@ -134,7 +134,7 @@ export async function seedDemoClasses(now = new Date()) {
       nameEn: "IELTS B2",
       level: "B2",
       type: "group",
-      capacity: 4,
+      billing: "course",
       slots: [
         { weekday: 1, minutes: 19 * 60 },
         { weekday: 3, minutes: 19 * 60 },
@@ -151,7 +151,7 @@ export async function seedDemoClasses(now = new Date()) {
       nameEn: "Conversation C1",
       level: "C1",
       type: "group",
-      capacity: 2,
+      billing: "course",
       slots: [{ weekday: 5, minutes: 10 * 60 }],
       sessionCount: 8,
       minutes: 60,
@@ -164,7 +164,7 @@ export async function seedDemoClasses(now = new Date()) {
       nameEn: "Kids A1",
       level: "A1",
       type: "group",
-      capacity: 3,
+      billing: "course",
       slots: [
         { weekday: 1, minutes: 16 * 60 },
         { weekday: 3, minutes: 16 * 60 },
@@ -180,7 +180,7 @@ export async function seedDemoClasses(now = new Date()) {
       nameEn: "Sara · private",
       level: "B1",
       type: "private",
-      capacity: 1,
+      billing: "session",
       slots: [{ weekday: 4, minutes: 17 * 60 }],
       sessionCount: 10,
       minutes: 60,
@@ -193,7 +193,7 @@ export async function seedDemoClasses(now = new Date()) {
       nameEn: "Evening B1 (old)",
       level: "B1",
       type: "group",
-      capacity: 3,
+      billing: "course",
       slots: [{ weekday: 6, minutes: 18 * 60 }],
       sessionCount: 6,
       minutes: 60,
@@ -215,7 +215,7 @@ export async function seedDemoClasses(now = new Date()) {
         nameEn: d.nameEn,
         level: d.level,
         type: d.type,
-        capacity: d.capacity,
+        billing: d.billing,
         sessionCount: d.sessionCount,
         sessionMinutes: d.minutes,
         startsOn,
@@ -260,6 +260,7 @@ export async function seedDemoClasses(now = new Date()) {
         ...t,
         status: cancelled ? "cancelled" : held ? "held" : "scheduled",
         cancelReason: cancelled ? "مریض بودم" : null,
+        cancelledBy: cancelled ? "teacher" : null,
         heldAt: held ? t.endsAt : null,
       });
       if (row && held) {

@@ -12,6 +12,7 @@ import { formatDate, formatNumber, formatTime } from "@/lib/format";
 import { learnerNames } from "@/lib/names";
 import { cancelSessionAction, markHeldAction, type ClassFormState } from "@/server/classes/actions";
 import type { AttendanceStatus, SessionRow } from "@/server/classes/sessions";
+import { CancelledByField } from "./cancelled-by-field";
 import { MoveSessionDialog } from "./move-session-dialog";
 
 type Person = { id: string; fullNameFa: string; fullNameEn: string | null };
@@ -41,10 +42,13 @@ export function useSessionActions() {
  */
 export function SessionActionsProvider({
   learners,
+  classType,
   serverNow,
   children,
 }: {
   learners: Person[];
+  /** Only a private class asks who cancelled. */
+  classType: "private" | "group";
   /** The server's clock (ms) for the first paint, so the page doesn't change on load. */
   serverNow: number;
   children: ReactNode;
@@ -86,6 +90,7 @@ export function SessionActionsProvider({
         <CancelDialog
           session={cancelling}
           when={when(cancelling)}
+          askWho={classType === "private"}
           onClose={() => setCancelling(null)}
         />
       )}
@@ -104,10 +109,12 @@ export function SessionActionsProvider({
 function CancelDialog({
   session,
   when,
+  askWho,
   onClose,
 }: {
   session: SessionRow;
   when: string;
+  askWho: boolean;
   onClose: () => void;
 }) {
   const t = useTranslations("Admin.classes");
@@ -124,13 +131,14 @@ function CancelDialog({
           ? t("cancel.title", { n: formatNumber(session.number, locale) })
           : t("cancel.titleMakeup")
       }
-      description={t("cancel.lead", { when })}
+      description={askWho ? when : t("cancel.lead", { when })}
       closeLabel={t("close")}
       onClose={onClose}
     >
       <form action={action} className="space-y-4">
         <input type="hidden" name="sessionId" value={session.id} />
         {state.error && <ErrorAlert>{t(`errors.${state.error as "not_cancellable"}`)}</ErrorAlert>}
+        {askWho && <CancelledByField />}
         <Field
           label={t("cancel.reason")}
           name="reason"

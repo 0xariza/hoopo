@@ -1,7 +1,8 @@
-import { and, asc, count, desc, eq, ilike, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
+  attendance,
   authSessions,
   classes,
   enrollments,
@@ -10,6 +11,8 @@ import {
   levelCheckSlots,
   payments,
   receipts,
+  sessionParticipants,
+  sessions,
   studentCredits,
   studentStatusEnum,
   students,
@@ -264,7 +267,15 @@ export type RemoveResult = { ok: true } | { ok: false; error: "not_found" | "has
  * this teacher (those must stay intact; "left" is the answer then). When no other teacher has
  * them, the person, their login and everything that hangs off them are deleted.
  */
-export async function removeLearner(teacherId: string, id: string): Promise<RemoveResult> {
+export async function removeLearner(
+  teacherId: string,
+  id: string,
+  /**
+   * shortcut: temporary data-repair tool, also deletes this teacher's classes places, attendance
+   * and money records for the learner; remove once data is clean.
+   */
+  force = false,
+): Promise<RemoveResult> {
   return db.transaction(async (tx) => {
     const owned = (
       table: typeof invoices | typeof payments | typeof receipts | typeof studentCredits,
@@ -280,7 +291,8 @@ export async function removeLearner(teacherId: string, id: string): Promise<Remo
       .where(link(teacherId, id))
       .for("update");
     if (!mine) return { ok: false, error: "not_found" };
-    if (mine.busy) return { ok: false, error: "has_records" };
+    if (mine.busy && !force) return { ok: false, error: "has_records" };
+    if (mine.busy) await wipeTeacherRecords(tx, teacherId, id);
 
     await tx.delete(teacherLearners).where(link(teacherId, id));
     if (await isSoleTeacher(tx, teacherId, id)) {
@@ -293,6 +305,49 @@ export async function removeLearner(teacherId: string, id: string): Promise<Remo
     }
     return { ok: true };
   });
+}
+
+/**
+ * Everything this teacher holds about the learner that would block deleting them: money (credits,
+ * receipts, payments, invoices), places in their classes, attendance and make-up invitations.
+ * Another teacher's records are never touched.
+ */
+async function wipeTeacherRecords(tx: Tx, teacherId: string, studentId: string) {
+  const mine = <
+    T extends typeof studentCredits | typeof receipts | typeof payments | typeof invoices,
+  >(
+    t: T,
+  ) => and(eq(t.teacherId, teacherId), eq(t.studentId, studentId));
+  await tx.delete(studentCredits).where(mine(studentCredits));
+  await tx.delete(receipts).where(mine(receipts));
+  await tx.delete(payments).where(mine(payments));
+  await tx.delete(invoices).where(mine(invoices));
+  const theirSessions = tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(eq(sessions.teacherId, teacherId));
+  await tx
+    .delete(attendance)
+    .where(and(eq(attendance.studentId, studentId), inArray(attendance.sessionId, theirSessions)));
+  await tx
+    .delete(sessionParticipants)
+    .where(
+      and(
+        eq(sessionParticipants.studentId, studentId),
+        inArray(sessionParticipants.sessionId, theirSessions),
+      ),
+    );
+  await tx
+    .delete(enrollments)
+    .where(
+      and(
+        eq(enrollments.studentId, studentId),
+        inArray(
+          enrollments.classId,
+          tx.select({ id: classes.id }).from(classes).where(eq(classes.teacherId, teacherId)),
+        ),
+      ),
+    );
 }
 
 /** "Not interested": the booking leaves the follow-up list. Converted bookings stay converted. */

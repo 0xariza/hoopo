@@ -271,3 +271,22 @@ export async function deleteStation(teacherId: string, stationId: string) {
     return "ok" as const;
   });
 }
+
+/**
+ * Deletes a source for the teacher by archiving it: it leaves the list and the class picker, and
+ * classes already on it keep their path. False when it is not this teacher's.
+ */
+export async function archiveSource(teacherId: string, sourceId: string) {
+  const rows = await db
+    .update(learningSources)
+    .set({ archivedAt: new Date() })
+    .where(
+      and(
+        eq(learningSources.id, sourceId),
+        eq(learningSources.teacherId, teacherId),
+        isNull(learningSources.archivedAt),
+      ),
+    )
+    .returning({ id: learningSources.id });
+  return rows.length > 0;
+}

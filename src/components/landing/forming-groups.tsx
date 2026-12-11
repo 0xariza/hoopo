@@ -44,9 +44,6 @@ export async function FormingGroups({
                 })}
               </span>
             </span>
-            <span className="shrink-0 rounded-pill bg-[#ddf5e8] px-2.5 text-sm font-bold text-[#14613a]">
-              {t("seatsLeft", { count: g.free })}
-            </span>
           </li>
         ))}
       </ul>

@@ -140,9 +140,14 @@ export function SessionsPanel({
       );
     if (s.phase === "cancelled")
       parts.push(
-        s.cancelReason
-          ? t("detail.cancelledReason", { reason: s.cancelReason })
-          : t("detail.cancelledNote"),
+        s.cancelledBy === "learner"
+          ? t("detail.learnerCancelled", {
+              reason: s.cancelReason ?? "none",
+              charged: s.cancelCharged ? "yes" : "no",
+            })
+          : s.cancelReason
+            ? t("detail.cancelledReason", { reason: s.cancelReason })
+            : t("detail.cancelledNote"),
       );
     if (s.counts)
       parts.push(

@@ -174,7 +174,7 @@ describe("addSlot", () => {
         nameFa: "صبح A2",
         level: "A2",
         type: "private",
-        capacity: 1,
+        billing: "session",
         sessionCount: 1,
         sessionMinutes: 60,
         startsOn: "2026-10-24",

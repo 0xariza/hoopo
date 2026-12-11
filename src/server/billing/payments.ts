@@ -231,13 +231,13 @@ export const priceSchema = z.object({
 export async function addPrice(
   teacherId: string,
   input: z.infer<typeof priceSchema>,
-): Promise<{ ok: true } | { ok: false; error: "not_found" | "not_private" }> {
+): Promise<{ ok: true } | { ok: false; error: "not_found" | "not_per_session" }> {
   const [cls] = await db
-    .select({ type: classes.type })
+    .select({ billing: classes.billing })
     .from(classes)
     .where(and(eq(classes.id, input.classId), eq(classes.teacherId, teacherId)));
   if (!cls) return { ok: false, error: "not_found" };
-  if (cls.type !== "private") return { ok: false, error: "not_private" };
+  if (cls.billing !== "session") return { ok: false, error: "not_per_session" };
   await db
     .insert(classPrices)
     .values({

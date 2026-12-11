@@ -1,7 +1,18 @@
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db";
-import { classes, classSlots, enrollments, sessions, students, teacherLearners } from "@/db/schema";
+import {
+  classes,
+  classSlots,
+  enrollments,
+  invoices,
+  payments,
+  sessions,
+  studentCredits,
+  students,
+  teacherLearners,
+} from "@/db/schema";
+import { recordPayment } from "@/server/billing/payments";
 import { fromTehranTime } from "@/lib/format";
 import { createTeacher, createUser, resetDb } from "@/test/factories";
 import {
@@ -38,7 +49,7 @@ const form = (overrides: Record<string, unknown> = {}) =>
     nameEn: "Morning A2",
     level: "A2",
     type: "group",
-    capacity: "3",
+    billing: "course",
     sessionCount: "4",
     sessionMinutes: "90",
     slots: JSON.stringify([
@@ -77,10 +88,10 @@ async function created(overrides: Record<string, unknown> = {}, teacherId?: stri
 }
 
 describe("newClassSchema", () => {
-  it("reads Persian digits, separators and times; a private class has one seat", () => {
-    const v = form({ type: "private", capacity: "3", isPublic: true });
+  it("reads Persian digits, separators and times; a private class is paid per session", () => {
+    const v = form({ type: "private", billing: "course", isPublic: true });
     expect(v.price).toBe(6_500_000);
-    expect(v.capacity).toBe(1);
+    expect(v.billing).toBe("session");
     expect(v.isPublic).toBe(false);
     expect(v.slots).toEqual([
       { weekday: 0, minutes: 480 },
@@ -104,7 +115,12 @@ describe("newClassSchema", () => {
       "slotDay",
     ],
     [{ startsOn: "2026-10-25" }, "startsOn", "startsOnDay"],
-    [{ capacity: "1" }, "capacity", "capacity"],
+    [{ billing: "monthly" }, "billing", "billing"],
+    [
+      { type: "private", studentIds: JSON.stringify([crypto.randomUUID(), crypto.randomUUID()]) },
+      "studentIds",
+      "tooMany",
+    ],
     [{ sessionMinutes: "50" }, "sessionMinutes", "sessionMinutes"],
     [{ price: "0" }, "price", "price"],
   ])("refuses %o", (overrides, field, key) => {
@@ -113,7 +129,7 @@ describe("newClassSchema", () => {
       nameEn: "Morning A2",
       level: "A2",
       type: "group",
-      capacity: "3",
+      billing: "course",
       sessionCount: "4",
       sessionMinutes: "90",
       slots: JSON.stringify([{ weekday: 0, time: "08:00" }]),
@@ -202,9 +218,8 @@ describe("createClass", () => {
 });
 
 describe("seats", () => {
-  it("never seats more than the capacity, even when two requests race for the last seat", async () => {
-    const id = await created({ capacity: "2" });
-    await enroll(tid, id, await learner());
+  it("seats one learner in a private class, even when two requests race for it", async () => {
+    const id = await created({ type: "private" });
     const [a, b] = [await learner(), await learner()];
     const results = await Promise.all([enroll(tid, id, a), enroll(tid, id, b)]);
     expect(results.map((r) => r.ok).sort()).toEqual([false, true]);
@@ -213,7 +228,14 @@ describe("seats", () => {
       .select()
       .from(enrollments)
       .where(and(eq(enrollments.classId, id), eq(enrollments.status, "active")));
-    expect(active).toHaveLength(2);
+    expect(active).toHaveLength(1);
+  });
+
+  it("a group takes any number of learners", async () => {
+    const id = await created();
+    for (let i = 0; i < 6; i++)
+      expect(await enroll(tid, id, await learner())).toMatchObject({ ok: true });
+    expect((await listClasses(tid))[0]).toMatchObject({ taken: 6, state: "open" });
   });
 
   it("refuses the same learner twice and anyone who left", async () => {
@@ -228,10 +250,9 @@ describe("seats", () => {
   });
 
   it("ending a place frees the seat and keeps the history", async () => {
-    const id = await created({ capacity: "2" });
-    const [a, b, c] = [await learner(), await learner(), await learner()];
+    const id = await created({ type: "private" });
+    const [a, c] = [await learner(), await learner()];
     await enroll(tid, id, a);
-    await enroll(tid, id, b);
     expect(await enroll(tid, id, c)).toEqual({ ok: false, error: "full" });
     expect(await endEnrollment(tid, id, a)).toBe(true);
     expect(await enroll(tid, id, c)).toMatchObject({ ok: true });
@@ -264,23 +285,31 @@ describe("seats", () => {
 });
 
 describe("editing and archiving", () => {
-  it("won't drop the capacity below the learners already in", async () => {
-    const id = await created();
-    await enroll(tid, id, await learner());
-    await enroll(tid, id, await learner());
+  it("changes type and billing, even after invoices; a private class keeps one learner", async () => {
     const edit = {
       nameFa: "صبح A2",
       nameEn: null,
       level: "A2" as const,
+      type: "group" as const,
       price: 100,
       description: null,
-      isPublic: false,
+      isPublic: true,
     };
-    expect(await updateClass(tid, id, { ...edit, capacity: 1 })).toEqual({
+    const [a, b] = [await learner(), await learner()];
+    const id = await created({ studentIds: JSON.stringify([a, b]) });
+    // Both joined a whole-course group, so it already has invoices.
+    expect(await updateClass(tid, id, { ...edit, billing: "session" })).toEqual({ ok: true });
+    expect(await updateClass(tid, id, { ...edit, type: "private", billing: "course" })).toEqual({
       ok: false,
-      error: "capacity",
+      error: "tooMany",
     });
-    expect(await updateClass(tid, id, { ...edit, capacity: 4 })).toEqual({ ok: true });
+    await endEnrollment(tid, id, b);
+    expect(await updateClass(tid, id, { ...edit, type: "private", billing: "course" })).toEqual({
+      ok: true,
+    });
+    const [row] = await db.select().from(classes).where(eq(classes.id, id));
+    expect(row).toMatchObject({ type: "private", billing: "session", isPublic: false });
+    expect(await db.select().from(invoices).where(eq(invoices.classId, id))).toHaveLength(2);
   });
 
   it("archives only an empty class", async () => {
@@ -297,30 +326,28 @@ describe("editing and archiving", () => {
 describe("listing and stats", () => {
   it("shows seats, state and the learners without a running class", async () => {
     const t = await teacher();
-    const id = await created({ capacity: "2" }, t);
+    const id = await created({ type: "private" }, t);
     const [a, b] = [await learner(), await learner()];
     await enroll(tid, id, a);
-    await enroll(tid, id, b);
-    const idle = await learner();
+    const idle = b;
     await learner("lead");
 
     const cards = await listClasses(tid);
-    expect(cards[0]).toMatchObject({ taken: 2, capacity: 2, state: "full" });
+    expect(cards[0]).toMatchObject({ taken: 1, billing: "session", state: "full" });
     expect(cards[0].slots).toEqual([
       { weekday: 0, minutes: 480 },
       { weekday: 2, minutes: 480 },
     ]);
     const stats = await classOverview(tid, cards, now);
     expect(stats).toMatchObject({
-      freeSeats: 0,
       todo: { toMark: 0, toReview: 0 },
-      // Enrolling issues each learner a course invoice of 6,500,000.
-      owed: { total: 13_000_000, learners: 2, overdue: 0 },
+      // A per-session class owes nothing until its monthly invoice.
+      owed: { total: 0, learners: 0, overdue: 0 },
       attendance: { rate: null, absences: 0 },
     });
     expect(stats.byClass[id]).toMatchObject({
       toMark: 0,
-      owed: 13_000_000,
+      owed: 0,
       attendance: null,
       toReview: 0,
     });
@@ -331,13 +358,12 @@ describe("listing and stats", () => {
 });
 
 describe("listFormingGroups", () => {
-  it("shows public groups with free seats only", async () => {
+  it("shows public groups with sessions ahead, however many learners they have", async () => {
     const t = await teacher();
-    const open = await created({ capacity: "2" }, t);
-    const full = await created(
+    const open = await created({}, t);
+    const big = await created(
       {
-        nameFa: "پر",
-        capacity: "2",
+        nameFa: "بزرگ",
         slots: JSON.stringify([{ weekday: 1, time: "10:00" }]),
         startsOn: "2026-10-25",
       },
@@ -353,11 +379,10 @@ describe("listFormingGroups", () => {
       t,
     );
     await enroll(tid, open, await learner());
-    await enroll(tid, full, await learner());
-    await enroll(tid, full, await learner());
-    expect(await listFormingGroups(tid)).toEqual([
-      expect.objectContaining({ id: open, free: 1, startsOn: "2026-10-24", level: "A2" }),
-    ]);
+    for (let i = 0; i < 5; i++) await enroll(tid, big, await learner());
+    const shown = await listFormingGroups(tid);
+    expect(shown.map((g) => g.id).sort()).toEqual([open, big].sort());
+    expect(shown.find((g) => g.id === open)).toMatchObject({ startsOn: "2026-10-24", level: "A2" });
   });
 });
 
@@ -423,7 +448,7 @@ describe("another teacher", () => {
     expect(await listClasses(other)).toEqual([]);
     expect(await listFormingGroups(other)).toEqual([]);
     expect(await nextCourseDefaults(other, id, "2027-01-01")).toBeNull();
-    expect(await updateClass(other, id, { ...form(), capacity: 2 })).toEqual({
+    expect(await updateClass(other, id, form())).toEqual({
       ok: false,
       error: "not_found",
     });
@@ -556,5 +581,32 @@ describe("deleteClass", () => {
     const ali = await createUser(db, { phone: "+989120000009", role: "teacher" });
     const other = (await createTeacher(db, ali.id)).id;
     expect(await deleteClass(other, id, now)).toEqual({ ok: false, error: "not_found" });
+    expect(await deleteClass(other, id, now, true)).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("forced, wipes a class with history and its invoices and payments; an overpayment stays", async () => {
+    const sara = await learner();
+    const id = await created({ studentIds: JSON.stringify([sara]) });
+    await db.update(sessions).set({ status: "held" }).where(eq(sessions.classId, id));
+    const [inv] = await db.select().from(invoices).where(eq(invoices.classId, id));
+    // 6,500,000 pays the invoice; the 500,000 extra is the learner's credit, not this class's.
+    const paid = await recordPayment(tid, {
+      studentId: sara,
+      invoiceId: inv.id,
+      amount: 7_000_000,
+      paidOn: "2026-10-20",
+      method: "card",
+    });
+    expect(paid.ok).toBe(true);
+    expect(await deleteClass(tid, id, now)).toEqual({ ok: false, error: "has_history" });
+    expect(await deleteClass(tid, id, now, true)).toEqual({ ok: true });
+    for (const t of [classes, sessions, enrollments, invoices])
+      expect(await db.select().from(t)).toHaveLength(0);
+    expect(await db.select().from(payments)).toMatchObject([
+      { amountToman: 500_000, invoiceId: null },
+    ]);
+    expect(await db.select().from(studentCredits)).toMatchObject([
+      { amountToman: 500_000, reason: "overpayment", invoiceId: null },
+    ]);
   });
 });

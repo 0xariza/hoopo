@@ -29,7 +29,7 @@ test.describe("Classes", () => {
     const first = page.getByRole("main").getByRole("listitem").first();
     await expect(first).toContainText(t.detail.phase.ended);
 
-    // 2. Press "Mark attendance" on the session, set Arash to "Excused", confirm
+    // 2. Press "Mark attendance" on the session, set Arash to "Teacher cancelled", confirm
     await first.getByRole("button", { name: t.detail.markHeld }).click();
     const dialog = page.getByRole("dialog");
     await dialog
@@ -38,7 +38,7 @@ test.describe("Classes", () => {
       .click();
     await expect(dialog.getByText("Charged for this session: 1 of 2")).toBeVisible();
     await dialog.getByRole("button", { name: t.attendance.confirm }).click();
-    await expect(first).toContainText("1 present · 0 absent (charged) · 1 excused");
+    await expect(first).toContainText("1 present · 0 absent (charged) · 1 teacher cancelled");
     await expect(first).toContainText(t.detail.phase.held);
   });
 });

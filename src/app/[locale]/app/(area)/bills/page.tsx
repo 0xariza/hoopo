@@ -63,7 +63,9 @@ async function Bills() {
                   <b className="block text-ocean">
                     {b.period
                       ? t("monthly", { month: jalaliMonthLabel(b.period, locale) })
-                      : t("course")}
+                      : b.kind === "sessions"
+                        ? t("sessions")
+                        : t("course")}
                   </b>
                   <span className="text-sm">
                     {classTitle({ nameFa: b.classFa, nameEn: b.classEn }, locale)}

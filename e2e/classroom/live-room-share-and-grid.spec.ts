@@ -86,6 +86,7 @@ test.describe("The live room with a real LiveKit server", () => {
     }
 
     // Mona shares a window. She asked the browser for the window's own size (no 1080p crop).
+    await teacher.getByRole("button", { name: t.controls.more }).click();
     await teacher.getByRole("button", { name: t.controls.share, exact: true }).click();
     const asked = await teacher.evaluate(() =>
       JSON.stringify((window as unknown as { __shareCalls: unknown[] }).__shareCalls[0]),
@@ -206,12 +207,11 @@ test("five people fill the stage at every screen size", async ({
     await sara.waitForTimeout(600); // the grid measures itself, then settles
     const m = await sara.evaluate(() => {
       const rect = (e: Element) => e.getBoundingClientRect();
-      // Your own floating video sits over the grid on purpose.
-      const tiles = [...document.querySelectorAll("main figure:not([aria-label='You'])")]
+      const tiles = [...document.querySelectorAll("main figure")]
         .map(rect)
         .filter((r) => r.width > 0 && r.height > 0);
       const stage = rect(document.querySelector("main")!);
-      const leave = [...document.querySelectorAll("footer button")].map(rect);
+      const leave = [...document.querySelectorAll("button[aria-label='Leave class']")].map(rect);
       const overlap = tiles.some((a, i) =>
         tiles.some(
           (b, j) =>
@@ -224,6 +224,11 @@ test("five people fill the stage at every screen size", async ({
       );
       return {
         sideways: document.documentElement.scrollWidth - innerWidth,
+        // What sticks out, to say why when it does.
+        wide: [...document.querySelectorAll("body *")]
+          .filter((e) => e.getBoundingClientRect().right > innerWidth + 1)
+          .slice(0, 4)
+          .map((e) => `${e.tagName} ${e.getAttribute("class") ?? ""}`.slice(0, 120)),
         down: document.documentElement.scrollHeight - innerHeight,
         controlsVisible: leave.length > 0 && leave.every((r) => r.bottom <= innerHeight + 1),
         stageHeight: stage.height,
@@ -233,7 +238,7 @@ test("five people fill the stage at every screen size", async ({
       };
     });
     const label = `${size.name} ${size.width}x${size.height}`;
-    expect(m.sideways, `${label}: sideways scroll`).toBeLessThanOrEqual(0);
+    expect(m.sideways, `${label}: sideways scroll (${m.wide.join(" | ")})`).toBeLessThanOrEqual(0);
     expect(m.down, `${label}: page scrolls`).toBeLessThanOrEqual(0);
     expect(m.controlsVisible, `${label}: controls on screen`).toBe(true);
     expect(m.stageHeight, `${label}: stage height`).toBeGreaterThan(160);

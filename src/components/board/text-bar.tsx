@@ -46,8 +46,7 @@ const RAINBOW =
 /**
  * The text bar (design: canvas “Hoopo — Whiteboard”, “Text tool”): font, size, colour, bold,
  * italic, underline, strike, align and spacing for a whole text box. `sheet`: its menus come up
- * from the bottom (phones). With `onFill` (a sticky note) the colour menu also has the note's
- * paper colours.
+ * from the bottom (phones). With `onFill` (a sticky note) it starts with the note's colour.
  */
 export function TextBar({
   style,
@@ -68,7 +67,7 @@ export function TextBar({
 }) {
   const t = useTranslations("Board.text");
   const tb = useTranslations("Board");
-  const [open, setOpen] = useState<"font" | "color" | "spacing" | null>(null);
+  const [open, setOpen] = useState<"fill" | "font" | "color" | "spacing" | null>(null);
   const set = (part: Partial<TextStyle>) => onStyle({ ...style, ...part });
   const step = (by: 1 | -1) => {
     const next =
@@ -92,6 +91,24 @@ export function TextBar({
       }}
       className="relative flex items-center gap-0.5 text-navy"
     >
+      {onFill && (
+        <>
+          <button
+            type="button"
+            aria-label={t("noteColor")}
+            aria-expanded={open === "fill"}
+            onClick={() => setOpen(open === "fill" ? null : "fill")}
+            className="group relative grid size-10 shrink-0 place-items-center rounded-[10px] hover:bg-surface"
+          >
+            <span
+              className="size-6 rounded-md shadow-[inset_0_0_0_1px_rgba(27,37,64,.25)]"
+              style={{ background: fill }}
+            />
+            {open !== "fill" && <IconTip text={t("noteColor")} hidden below />}
+          </button>
+          <Sep />
+        </>
+      )}
       <button
         type="button"
         aria-expanded={open === "font"}
@@ -218,6 +235,30 @@ export function TextBar({
         </div>
       )}
 
+      {open === "fill" && onFill && (
+        <div
+          role="group"
+          aria-label={t("noteColor")}
+          className={`${menu("start-0 w-fit")} flex gap-0.5`}
+        >
+          {NOTE_FILLS.map((c, k) => (
+            <button
+              key={c}
+              type="button"
+              aria-label={t("noteColorN", { n: k + 1 })}
+              aria-pressed={fill === c}
+              onClick={() => onFill(c)}
+              className="grid size-11 place-items-center rounded-full"
+            >
+              <span
+                className={`size-7 rounded-md shadow-[inset_0_0_0_1px_rgba(27,37,64,.2)] ${fill === c ? "ring-2 ring-navy ring-offset-2" : ""}`}
+                style={{ background: c }}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+
       {open === "color" && (
         <div className={menu("start-1/2 w-fit -translate-x-1/2 rtl:translate-x-1/2")}>
           <div role="group" aria-label={t("color")} className="flex items-center gap-0.5">
@@ -257,30 +298,6 @@ export function TextBar({
               <IconTip text={tb("customColor")} hidden below />
             </label>
           </div>
-          {onFill && (
-            <>
-              <h3 className="mx-1 mt-2 border-t border-hairline pt-2 text-xs font-semibold text-navy-muted">
-                {t("noteColor")}
-              </h3>
-              <div role="group" aria-label={t("noteColor")} className="flex gap-0.5">
-                {NOTE_FILLS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={t("noteColorN", { n: NOTE_FILLS.indexOf(c) + 1 })}
-                    aria-pressed={fill === c}
-                    onClick={() => onFill(c)}
-                    className="grid size-11 place-items-center rounded-full"
-                  >
-                    <span
-                      className={`size-7 rounded-md shadow-[inset_0_0_0_1px_rgba(27,37,64,.2)] ${fill === c ? "ring-2 ring-navy ring-offset-2" : ""}`}
-                      style={{ background: c }}
-                    />
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
         </div>
       )}
 

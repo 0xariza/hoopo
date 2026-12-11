@@ -44,7 +44,7 @@ export function folderPath<F extends { id: string; parentId: string | null }>(
 export const freshPages = (pages: Page[], newId: () => string): Page[] =>
   pages.map((p) => ({ ...p, id: newId() }));
 
-/** The uploaded images on these pages. */
-export const imageFiles = (pages: Page[]) => [
-  ...new Set(pages.flatMap((p) => p.items.flatMap((i) => (i.kind === "image" ? [i.fileId] : [])))),
+/** The uploaded files on these pages: pictures and listening clips. */
+export const pageFiles = (pages: Page[]) => [
+  ...new Set(pages.flatMap((p) => p.items.flatMap((i) => ("fileId" in i ? [i.fileId] : [])))),
 ];

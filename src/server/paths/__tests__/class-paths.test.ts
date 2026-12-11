@@ -238,7 +238,9 @@ describe("class paths", () => {
     const cls = await klass();
     await saveClassPath(tid, cls.id, { sourceId: src.id, items: items(src.stations, [3, 2, 3]) });
     const first = cls.sessions.sort((x, y) => +x.startsAt - +y.startsAt)[0];
-    expect(await cancelSession(tid, first.id, null, new Date("2026-11-01T00:00:00Z"))).toBe(true);
+    expect(
+      await cancelSession(tid, first.id, null, "teacher", new Date("2026-11-01T00:00:00Z")),
+    ).toBe(true);
     const rows = await db
       .select({ ps: sessions.pathStationId })
       .from(sessions)

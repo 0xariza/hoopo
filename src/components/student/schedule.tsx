@@ -92,9 +92,14 @@ export function SessionCard({
   const color = cancelled ? ACCENT.cancelled : s.kind === "makeup" ? ACCENT.makeup : ACCENT[s.type];
   const minutes = (s.endsAt.getTime() - s.startsAt.getTime()) / 60_000;
   const meta = cancelled
-    ? s.cancelReason
-      ? t("cancelledReason", { reason: s.cancelReason })
-      : t("cancelledNoReason")
+    ? s.cancelledBy === "learner"
+      ? t("learnerCancelled", {
+          reason: s.cancelReason ?? "none",
+          charged: s.cancelCharged ? "yes" : "no",
+        })
+      : s.cancelReason
+        ? t("cancelledReason", { reason: s.cancelReason })
+        : t("cancelledNoReason")
     : s.phase === "held" && s.topics
       ? t("topics", { topics: s.topics })
       : s.movedFrom

@@ -185,6 +185,12 @@
     transform: translateY(24px);
   }
 }
+/* A face coming into view in the live room (no movement, so nothing jumps). */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
 /* A classroom reaction: floats up, stays a moment, fades. */
 @keyframes float-up {
   from {

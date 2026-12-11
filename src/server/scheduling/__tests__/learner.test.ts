@@ -34,7 +34,7 @@ async function setup() {
       nameEn: "",
       level: "A2",
       type: "group",
-      capacity: "3",
+      billing: "course",
       sessionCount: "6",
       sessionMinutes: "90",
       slots: JSON.stringify([
@@ -61,7 +61,7 @@ describe("learnerSchedule", () => {
     const { classId, teacherId, userId } = await setup();
     const list = await db.select().from(sessions).where(eq(sessions.classId, classId));
     const second = list.find((s) => s.startsAt.getTime() === at("2026-10-19", "10:30").getTime())!;
-    await cancelSession(teacherId, second.id, "بیمار هستم", now);
+    await cancelSession(teacherId, second.id, "بیمار هستم", "teacher", now);
 
     const mine = await learnerSchedule(userId, now);
     expect(mine.map((s) => [s.startsAt, s.number, s.phase, s.cancelReason])).toEqual([

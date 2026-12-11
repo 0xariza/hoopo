@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   classes,
@@ -9,6 +9,7 @@ import {
   students,
 } from "@/db/schema";
 import { fromTehranTime, tehranDateKey } from "@/lib/format";
+import { freeLearnerCancels } from "@/lib/learner-cancels";
 import { addDays } from "@/lib/schedule";
 import type { CefrLevel } from "../classes/classes";
 import { sessionPhase, type SessionPhase } from "../classes/sessions";
@@ -33,6 +34,9 @@ export type LearnerSession = {
   /** The room is open to learners now (5 min before until the end). */
   canJoin: boolean;
   cancelReason: string | null;
+  /** Who cancelled it; a learner's cancel is charged after the month's free one. */
+  cancelledBy: "teacher" | "learner" | null;
+  cancelCharged: boolean;
   movedFrom: Date | null;
   /** What the teacher logged for a held session. */
   topics: string | null;
@@ -70,6 +74,8 @@ export async function learnerSchedule(
       startsAt: sessions.startsAt,
       endsAt: sessions.endsAt,
       cancelReason: sessions.cancelReason,
+      cancelledBy: sessions.cancelledBy,
+      classId: sessions.classId,
       movedFrom: sessions.movedFrom,
       topics: sql<
         string | null
@@ -96,8 +102,25 @@ export async function learnerSchedule(
       ),
     )
     .orderBy(asc(sessions.startsAt));
+  const classIds = [
+    ...new Set(rows.filter((r) => r.cancelledBy === "learner").map((r) => r.classId)),
+  ];
+  const free = freeLearnerCancels(
+    classIds.length
+      ? await db
+          .select({
+            id: sessions.id,
+            startsAt: sessions.startsAt,
+            status: sessions.status,
+            cancelledBy: sessions.cancelledBy,
+          })
+          .from(sessions)
+          .where(and(inArray(sessions.classId, classIds), eq(sessions.cancelledBy, "learner")))
+      : [],
+  );
   return rows.map(({ status, ...r }) => ({
     ...r,
+    cancelCharged: r.cancelledBy === "learner" && !free.has(r.id),
     phase: sessionPhase({ status, startsAt: r.startsAt, endsAt: r.endsAt }, now),
     canJoin:
       windowError("student", { status, startsAt: r.startsAt, endsAt: r.endsAt }, now) === null,

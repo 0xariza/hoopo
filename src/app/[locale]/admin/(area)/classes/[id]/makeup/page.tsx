@@ -69,7 +69,7 @@ async function Makeup({
       </div>
       <MakeupForm
         classId={cls.id}
-        type={cls.type}
+        billing={cls.billing}
         sessionMinutes={cls.sessionMinutes}
         cancelled={cancelled}
         learners={cls.learners}

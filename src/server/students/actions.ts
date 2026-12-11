@@ -106,7 +106,7 @@ export async function removeLearnerAction(
   const { teacherId } = await requireTeacher();
   const id = z.uuid().safeParse(text(form, "id"));
   if (!id.success) return { error: "not_found" };
-  const result = await removeLearner(teacherId, id.data);
+  const result = await removeLearner(teacherId, id.data, text(form, "force") === "true");
   if (!result.ok) return { error: result.error };
   await announce();
   return redirect({ href: "/admin/students", locale: formLocale(form) });

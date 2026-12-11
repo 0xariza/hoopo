@@ -154,7 +154,7 @@ export async function createClass(db: TestDb, { slots, studentIds = [], ...input
     nameEn: "Morning A2",
     level: "A2",
     type: "group",
-    capacity: 3,
+    billing: input.type === "private" ? "session" : "course",
     sessionCount: 12,
     sessionMinutes: 90,
     priceToman: 6_500_000,
