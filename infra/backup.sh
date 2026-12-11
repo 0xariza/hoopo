@@ -24,8 +24,9 @@ for kind in pg-$STAMP.dump uploads-$STAMP.tar.gz; do
   if [ "$(date +%u)" = 7 ]; then cp "$BACKUP_DIR/daily/$kind" "$BACKUP_DIR/weekly/$kind"; fi
 done
 
-prune() { ls -1t "$1"/pg-* 2>/dev/null | tail -n +$(($2 + 1)) | xargs -r rm -f --;
-          ls -1t "$1"/uploads-* 2>/dev/null | tail -n +$(($2 + 1)) | xargs -r rm -f --; }
+# `|| true`: an empty folder (no weekly backup yet) makes ls fail, which pipefail would turn fatal.
+prune() { { ls -1t "$1"/pg-* 2>/dev/null || true; } | tail -n +$(($2 + 1)) | xargs -r rm -f --;
+          { ls -1t "$1"/uploads-* 2>/dev/null || true; } | tail -n +$(($2 + 1)) | xargs -r rm -f --; }
 prune "$BACKUP_DIR/daily" "$DAILY"
 prune "$BACKUP_DIR/weekly" "$WEEKLY"
 
