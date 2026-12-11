@@ -147,7 +147,7 @@ export function ClassForm({
   const shownPicks = type === "private" ? picks.slice(0, 1) : picks;
   const canPick = type === "group" || shownPicks.length === 0;
   const stepBlocked =
-    (step === 1 && (nameFa.trim().length < 2 || !(Number(price) > 0))) ||
+    (step === 1 && (nameFa.trim().length < 2 || price === "")) ||
     (step === 3 && (validSlots.length === 0 || !startOk || sessionCount < 1)) ||
     (step === 4 && !fromClassId && shownPicks.length === 0);
 
