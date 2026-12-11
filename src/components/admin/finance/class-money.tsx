@@ -1,22 +1,20 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { classPrices, enrollments, students } from "@/db/schema";
+import { enrollments, students } from "@/db/schema";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/i18n/routing";
-import { formatDate, formatToman, fromTehranTime } from "@/lib/format";
+import { formatToman } from "@/lib/format";
 import { learnerNames } from "@/lib/names";
 import { draftSessionsAction } from "@/server/billing/actions";
 import { chargeableSessions } from "@/server/billing/invoices";
-import { priceOn } from "@/server/billing/pricing";
 import { listInvoiceRows } from "@/server/billing/reports";
-import { PriceForm } from "./forms";
 import { StatusTag } from "./status-tag";
 
 /**
- * The class page's money card: a course fee and who has paid, or, paid per session, the price
- * history and each learner's held sessions not billed yet (billed at the class's end, or now).
+ * The class page's money card: a course fee and who has paid, or, paid per session, each learner's
+ * held sessions not billed yet (billed at the class's end, or now). The price changes in "Edit".
  */
 export async function ClassMoney({
   teacherId,
@@ -76,14 +74,6 @@ export async function ClassMoney({
     );
   }
 
-  const changes = await db
-    .select()
-    .from(classPrices)
-    .where(eq(classPrices.classId, cls.id))
-    .orderBy(classPrices.effectiveFrom);
-  const history = [{ effectiveFrom: cls.startsOn, priceToman: cls.priceToman }, ...changes];
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Tehran" });
-  const current = priceOn(cls.priceToman, changes, today);
   const people = await db
     .selectDistinct({
       id: students.id,
@@ -106,26 +96,7 @@ export async function ClassMoney({
       <h2 id="money" className={heading}>
         {t("title")}
       </h2>
-      <p>{t("privateLead")}</p>
-      <ul className="divide-y divide-mist">
-        {history.map((h) => (
-          <li
-            key={h.effectiveFrom}
-            className="flex flex-wrap items-center justify-between gap-2 py-2.5"
-          >
-            <b className="text-ocean">{money(h.priceToman)}</b>
-            <span className="text-sm">
-              {t("from", { date: formatDate(fromTehranTime(h.effectiveFrom, "12:00"), locale) })}
-            </span>
-            {h.priceToman === current && h.effectiveFrom <= today && (
-              <span className="rounded-pill bg-mist px-2.5 text-sm font-bold text-brand">
-                {t("now")}
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-      <PriceForm classId={cls.id} current={money(current)} />
+      <p>{t("privateLead", { price: money(cls.priceToman) })}</p>
       <h3 className="font-bold text-ocean">{t("unbilled")}</h3>
       <p className="text-sm">{t("unbilledLead")}</p>
       {unbilled.length === 0 ? (

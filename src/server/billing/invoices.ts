@@ -12,6 +12,7 @@ import {
   invoiceLines,
   invoices,
   payments,
+  receipts,
   sessionParticipants,
   sessions,
   studentCredits,
@@ -221,42 +222,106 @@ export function issueInvoices(teacherId: string, ids: string[], now = new Date()
   });
 }
 
-export type VoidError = "not_found" | "has_payments";
+export type DeleteError = "not_found" | "has_payments" | "has_receipt";
 
-/** Frees the sessions and gives back any credit it spent. An invoice with payments can't be voided. */
-export async function voidInvoice(
+/**
+ * Deletes an invoice for good: its sessions can be invoiced again and the credit it spent comes
+ * back. One with payments, or a receipt waiting for review, can't be deleted.
+ */
+export async function deleteInvoice(
   teacherId: string,
   invoiceId: string,
-): Promise<{ ok: true } | { ok: false; error: VoidError }> {
+): Promise<{ ok: true } | { ok: false; error: DeleteError }> {
   return db.transaction(async (tx) => {
     const [inv] = await tx
-      .select({ studentId: invoices.studentId, status: invoices.status })
+      .select({ id: invoices.id })
       .from(invoices)
       .where(and(eq(invoices.id, invoiceId), eq(invoices.teacherId, teacherId)))
       .for("update");
-    if (!inv || inv.status === "void") return { ok: false, error: "not_found" };
+    if (!inv) return { ok: false, error: "not_found" };
     const [paid] = await tx
       .select({ n: sql<string>`count(*)` })
       .from(payments)
       .where(eq(payments.invoiceId, invoiceId));
     if (Number(paid.n) > 0) return { ok: false, error: "has_payments" };
-    const [spent] = await tx
-      .select({ n: sql<string>`coalesce(sum(${studentCredits.amountToman}), 0)` })
-      .from(studentCredits)
-      .where(and(eq(studentCredits.invoiceId, invoiceId), eq(studentCredits.reason, "applied")));
-    if (Number(spent.n) < 0) {
+    return (await deleteIn(tx, invoiceId)) ? { ok: true } : { ok: false, error: "has_receipt" };
+  });
+}
+
+/**
+ * Deletes an invoice that has no payments, with its rejected receipts; the credit it spent goes
+ * back (its "applied" rows go). False, and nothing changes, while a receipt is pending.
+ */
+async function deleteIn(tx: Tx, invoiceId: string): Promise<boolean> {
+  const [pending] = await tx
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(and(eq(receipts.invoiceId, invoiceId), eq(receipts.status, "pending")));
+  if (pending) return false;
+  await tx.delete(receipts).where(eq(receipts.invoiceId, invoiceId));
+  await tx
+    .delete(studentCredits)
+    .where(and(eq(studentCredits.invoiceId, invoiceId), eq(studentCredits.reason, "applied")));
+  // Lines and billed sessions go with it (cascade); other credit rows keep, unlinked.
+  await tx.delete(invoices).where(eq(invoices.id, invoiceId));
+  return true;
+}
+
+/**
+ * A class's payment method changed. To per session: each live course invoice is deleted and what
+ * was paid on it becomes the learner's credit, so it comes off their sessions invoice. To whole
+ * course: each active learner gets the course fee (sessions already invoiced stay invoiced).
+ * Returns the course invoices it issued, to text after the transaction.
+ */
+export async function switchBilling(
+  tx: Tx,
+  teacherId: string,
+  classId: string,
+  billing: "session" | "course",
+  fee: number,
+  now: Date,
+): Promise<string[]> {
+  if (billing === "course") {
+    const active = await tx
+      .select({ studentId: enrollments.studentId })
+      .from(enrollments)
+      .where(and(eq(enrollments.classId, classId), eq(enrollments.status, "active")));
+    const issued: string[] = [];
+    for (const e of active) {
+      const id = await createCourseInvoice(tx, teacherId, classId, e.studentId, fee, now);
+      if (id) issued.push(id);
+    }
+    return issued;
+  }
+  const live = await tx
+    .select({ id: invoices.id, studentId: invoices.studentId })
+    .from(invoices)
+    .where(
+      and(eq(invoices.classId, classId), eq(invoices.kind, "course"), ne(invoices.status, "void")),
+    );
+  for (const inv of live) {
+    const moved = await tx
+      .update(payments)
+      .set({ invoiceId: null })
+      .where(eq(payments.invoiceId, inv.id))
+      .returning({ amount: payments.amountToman });
+    const paid = moved.reduce((n, p) => n + p.amount, 0);
+    if (paid > 0)
       await tx.insert(studentCredits).values({
         teacherId,
         studentId: inv.studentId,
-        amountToman: -Number(spent.n),
-        reason: "reversed",
-        invoiceId,
+        amountToman: paid,
+        reason: "overpayment",
+        invoiceId: inv.id,
       });
-    }
-    await tx.delete(billedSessions).where(eq(billedSessions.invoiceId, invoiceId));
-    await tx.update(invoices).set({ status: "void" }).where(eq(invoices.id, invoiceId));
-    return { ok: true };
-  });
+    if (await deleteIn(tx, inv.id)) continue;
+    // A receipt under review keeps the invoice, voided, for the teacher to approve or reject.
+    await tx
+      .delete(studentCredits)
+      .where(and(eq(studentCredits.invoiceId, inv.id), eq(studentCredits.reason, "applied")));
+    await tx.update(invoices).set({ status: "void" }).where(eq(invoices.id, inv.id));
+  }
+  return [];
 }
 
 export const adjustmentSchema = z.object({

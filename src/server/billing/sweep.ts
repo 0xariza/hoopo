@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { classes, enrollments, invoices, sessions, teachers } from "@/db/schema";
+import { classes, enrollments, sessions, teachers } from "@/db/schema";
 import { tehranDateKey } from "@/lib/format";
 import { addDays } from "@/lib/schedule";
 import { draftSessions } from "./invoices";
@@ -12,28 +12,34 @@ import { getSettings } from "./settings";
  * Drafts the invoice of every learner of a class paid per session once its last session is held
  * (nothing left scheduled), then sends due reminders. Runs daily from the host cron
  * (`runBillingSweepForAll`) and again when the teacher opens Finance, so the page is fresh. Safe
- * to repeat: a session is billed once and each reminder carries a key that is sent once. A learner
- * whose invoice was voided is left to the teacher to draft again.
+ * to repeat: a class is swept once up to its last session (`billedThrough`), so an invoice the
+ * teacher deleted is theirs to make again; each reminder carries a key that is sent once.
  */
 export async function runBillingSweep(teacherId: string, now = new Date()) {
-  const pairs = await db
-    .selectDistinct({ classId: classes.id, studentId: enrollments.studentId })
+  const last = sql`(select max(s.starts_at) from ${sessions} s where s.class_id = ${classes.id})`;
+  const done = await db
+    .select({ id: classes.id })
     .from(classes)
-    .innerJoin(enrollments, eq(enrollments.classId, classes.id))
     .where(
       and(
         eq(classes.teacherId, teacherId),
         eq(classes.billing, "session"),
         sql`not exists (select 1 from ${sessions} s where s.class_id = ${classes.id}
           and s.status = 'scheduled')`,
-        sql`not exists (select 1 from ${invoices} i where i.class_id = ${classes.id}
-          and i.student_id = ${enrollments.studentId} and i.kind = 'sessions' and i.status = 'void')`,
+        sql`${last} > coalesce(${classes.billedThrough}, '-infinity'::timestamptz)`,
       ),
     );
   const settings = await getSettings(db, teacherId);
-  for (const p of pairs) {
-    const id = await draftSessions(teacherId, p.classId, p.studentId, now);
-    if (id && settings.autoIssue) await notifyIssued(id);
+  for (const c of done) {
+    const learners = await db
+      .selectDistinct({ studentId: enrollments.studentId })
+      .from(enrollments)
+      .where(eq(enrollments.classId, c.id));
+    for (const l of learners) {
+      const id = await draftSessions(teacherId, c.id, l.studentId, now);
+      if (id && settings.autoIssue) await notifyIssued(id);
+    }
+    await db.update(classes).set({ billedThrough: last }).where(eq(classes.id, c.id));
   }
 
   const today = tehranDateKey(now);

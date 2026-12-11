@@ -8,7 +8,7 @@ import {
   AdjustmentForm,
   IssueOneForm,
   PaymentForm,
-  VoidForm,
+  DeleteInvoiceForm,
 } from "@/components/admin/finance/forms";
 import { BackLink } from "@/components/admin/learners/back-link";
 import { Link } from "@/i18n/navigation";
@@ -235,7 +235,7 @@ async function Invoice({ params }: { params: Promise<{ id: string }> }) {
               <button className={buttonClass("ghost", "w-full")}>{t("remind")}</button>
             </form>
           )}
-          {editable && r.paid === 0 && <VoidForm id={r.id} />}
+          {editable && r.paid === 0 && <DeleteInvoiceForm id={r.id} />}
           {r.state === "paid" && <p className="font-bold text-[#1f7a4d]">{t("allPaid")}</p>}
         </aside>
       </div>

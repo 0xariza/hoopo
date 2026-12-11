@@ -1,15 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, type Db } from "@/db";
-import {
-  classPrices,
-  classes,
-  invoices,
-  payments,
-  receipts,
-  sessions,
-  studentCredits,
-} from "@/db/schema";
+import { classes, invoices, payments, receipts, sessions, studentCredits } from "@/db/schema";
 import { toLatinDigits } from "@/lib/format";
 import { invoiceTotal } from "./invoices";
 import { REJECT_REASONS } from "./reasons";
@@ -219,37 +211,6 @@ export async function rejectReceipt(
     .from(receipts)
     .where(and(eq(receipts.id, receiptId), eq(receipts.teacherId, teacherId)));
   return { ok: false, error: exists ? "decided" : "not_found" };
-}
-
-export const priceSchema = z.object({
-  classId: z.string().uuid(),
-  price: tomanField,
-  effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date"),
-});
-
-/** A new per-session price from a date; a second change on the same date replaces the first. */
-export async function addPrice(
-  teacherId: string,
-  input: z.infer<typeof priceSchema>,
-): Promise<{ ok: true } | { ok: false; error: "not_found" | "not_per_session" }> {
-  const [cls] = await db
-    .select({ billing: classes.billing })
-    .from(classes)
-    .where(and(eq(classes.id, input.classId), eq(classes.teacherId, teacherId)));
-  if (!cls) return { ok: false, error: "not_found" };
-  if (cls.billing !== "session") return { ok: false, error: "not_per_session" };
-  await db
-    .insert(classPrices)
-    .values({
-      classId: input.classId,
-      priceToman: input.price,
-      effectiveFrom: input.effectiveFrom,
-    })
-    .onConflictDoUpdate({
-      target: [classPrices.classId, classPrices.effectiveFrom],
-      set: { priceToman: input.price },
-    });
-  return { ok: true };
 }
 
 /**

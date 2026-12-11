@@ -297,7 +297,7 @@ describe("editing and archiving", () => {
     };
     const [a, b] = [await learner(), await learner()];
     const id = await created({ studentIds: JSON.stringify([a, b]) });
-    // Both joined a whole-course group, so it already has invoices.
+    // Both joined a whole-course group, so it has course fees; per session, those go (nothing was paid).
     expect(await updateClass(tid, id, { ...edit, billing: "session" })).toEqual({ ok: true });
     expect(await updateClass(tid, id, { ...edit, type: "private", billing: "course" })).toEqual({
       ok: false,
@@ -309,7 +309,7 @@ describe("editing and archiving", () => {
     });
     const [row] = await db.select().from(classes).where(eq(classes.id, id));
     expect(row).toMatchObject({ type: "private", billing: "session", isPublic: false });
-    expect(await db.select().from(invoices).where(eq(invoices.classId, id))).toHaveLength(2);
+    expect(await db.select().from(invoices).where(eq(invoices.classId, id))).toHaveLength(0);
   });
 
   it("archives only an empty class", async () => {

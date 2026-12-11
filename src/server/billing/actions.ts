@@ -17,14 +17,12 @@ import {
   issueInvoices,
   removeAdjustment,
   setExempt,
-  voidInvoice,
+  deleteInvoice,
 } from "./invoices";
 import { notifyIssued, notifyManualPayment, notifyReceipt, notifyReminder } from "./notify";
 import {
-  addPrice,
   approveReceipt,
   paymentSchema,
-  priceSchema,
   recordPayment,
   receiptSchema,
   rejectReceipt,
@@ -75,15 +73,17 @@ export async function draftSessionsAction(form: FormData): Promise<void> {
   redirect({ href: `/admin/finance/invoices/${id}`, locale: formLocale(form) });
 }
 
-export async function voidInvoiceAction(
+export async function deleteInvoiceAction(
   _: BillingFormState,
   form: FormData,
 ): Promise<BillingFormState> {
   const { teacherId } = await requireTeacher();
   const id = z.uuid().safeParse(text(form, "id"));
   if (!id.success) return { status: "error", error: "not_found" };
-  const result = await voidInvoice(teacherId, id.data);
-  return result.ok ? done() : { status: "error", error: result.error };
+  const result = await deleteInvoice(teacherId, id.data);
+  if (!result.ok) return { status: "error", error: result.error };
+  await changed();
+  return redirect({ href: "/admin/finance/invoices", locale: formLocale(form) });
 }
 
 export async function addAdjustmentAction(
@@ -222,21 +222,6 @@ export async function saveSettingsAction(
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error.issues) };
   await saveSettings(teacherId, parsed.data);
   return done();
-}
-
-export async function addPriceAction(
-  _: BillingFormState,
-  form: FormData,
-): Promise<BillingFormState> {
-  const { teacherId } = await requireTeacher();
-  const parsed = priceSchema.safeParse({
-    classId: text(form, "classId"),
-    price: text(form, "price"),
-    effectiveFrom: text(form, "effectiveFrom"),
-  });
-  if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error.issues) };
-  const result = await addPrice(teacherId, parsed.data);
-  return result.ok ? done() : { status: "error", error: result.error };
 }
 
 /** The learner's receipt photo, amount and card digits. */

@@ -225,6 +225,13 @@
       "when": 1796946078042,
       "tag": "0031_invoice_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797000393779,
+      "tag": "0032_class_billed_through",
+      "breakpoints": true
     }
   ]
 }

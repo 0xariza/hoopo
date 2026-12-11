@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useActionState, useState } from "react";
 import { ErrorAlert } from "@/components/ui/alert";
 import { buttonClass } from "@/components/ui/button";
@@ -11,13 +11,12 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { tehranDateKey } from "@/lib/format";
 import {
   addAdjustmentAction,
-  addPriceAction,
   approveReceiptAction,
   issueInvoicesAction,
   recordPaymentAction,
   rejectReceiptAction,
   saveSettingsAction,
-  voidInvoiceAction,
+  deleteInvoiceAction,
   type BillingFormState,
 } from "@/server/billing/actions";
 import { REJECT_REASONS } from "@/server/billing/reasons";
@@ -95,11 +94,12 @@ export function IssueOneForm({ id }: { id: string }) {
   );
 }
 
-export function VoidForm({ id }: { id: string }) {
+export function DeleteInvoiceForm({ id }: { id: string }) {
   const t = useTranslations("Admin.finance.detail");
   const te = useTranslations("Admin.finance");
   const [open, setOpen] = useState(false);
-  const [state, action] = useActionState(voidInvoiceAction, initial);
+  const locale = useLocale();
+  const [state, action] = useActionState(deleteInvoiceAction, initial);
   return (
     <>
       <button
@@ -119,6 +119,7 @@ export function VoidForm({ id }: { id: string }) {
           <form action={action} className="space-y-4">
             <Errors state={state} />
             <input type="hidden" name="id" value={id} />
+            <input type="hidden" name="locale" value={locale} />
             <div className="flex flex-wrap justify-end gap-3">
               <button type="button" onClick={() => setOpen(false)} className={buttonClass("ghost")}>
                 {te("cancel")}
@@ -443,40 +444,6 @@ export function SettingsForm({ settings }: { settings: PaymentSettings }) {
         ))}
         <p className="text-sm">{t("smsAlways")}</p>
       </section>
-      <SubmitButton pendingLabel={t("saving")} className="w-full sm:w-auto">
-        {t("save")}
-      </SubmitButton>
-    </form>
-  );
-}
-
-export function PriceForm({ classId, current }: { classId: string; current: string }) {
-  const t = useTranslations("Admin.finance.price");
-  const [date, setDate] = useState(tehranDateKey(new Date()));
-  const [state, action] = useActionState(addPriceAction, initial);
-  const err = useFieldError(state);
-  return (
-    <form action={action} className="space-y-3 rounded-2xl bg-surface p-4">
-      <Errors state={state} />
-      <input type="hidden" name="classId" value={classId} />
-      <Field
-        label={t("new")}
-        name="price"
-        inputMode="numeric"
-        dir="ltr"
-        hint={t("current", { price: current })}
-        error={err("price")}
-      />
-      <DatePicker
-        label={t("from")}
-        name="effectiveFrom"
-        value={date}
-        onChange={setDate}
-        allowed={() => true}
-        placeholder={t("from")}
-        error={err("effectiveFrom")}
-      />
-      <p className="text-sm">{t("hint")}</p>
       <SubmitButton pendingLabel={t("saving")} className="w-full sm:w-auto">
         {t("save")}
       </SubmitButton>

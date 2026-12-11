@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import {
   cefrLevelEnum,
+  classPrices,
   classes,
   classSlots,
   enrollments,
@@ -32,7 +33,7 @@ import {
   type PathError,
 } from "../paths/class-paths";
 import { grantCredit } from "../billing/payments";
-import { createCourseInvoice } from "../billing/invoices";
+import { createCourseInvoice, switchBilling } from "../billing/invoices";
 import { notifyIssued } from "../billing/notify";
 import { findClash, isOverlapError, type ClashWith } from "./clash";
 
@@ -419,7 +420,9 @@ export async function moveLearner(
 
 /**
  * Edits what can change after creation, type and billing included. A private class keeps at most
- * one learner and is paid per session. Existing invoices stay as they are.
+ * one learner and is paid per session. A new payment method moves the class's invoices over
+ * (`switchBilling`); a new price replaces any dated price changes, so it applies to every session
+ * not invoiced yet. Issued invoices keep their amounts.
  * shortcut: type and billing change even after invoices (temporary, while data is repaired); bring
  * back a lock once the data is clean.
  */
@@ -427,21 +430,23 @@ export async function updateClass(
   teacherId: string,
   id: string,
   input: EditClass,
+  now = new Date(),
 ): Promise<{ ok: true } | { ok: false; error: "not_found" | "tooMany" }> {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [cls] = await tx
-      .select({ id: classes.id })
+      .select({ price: classes.priceToman, billing: classes.billing })
       .from(classes)
       .where(and(eq(classes.id, id), eq(classes.teacherId, teacherId)))
       .for("update");
-    if (!cls) return { ok: false, error: "not_found" };
+    if (!cls) return { ok: false as const, error: "not_found" as const };
     const group = input.type === "group";
+    const billing = group ? input.billing : "session";
     if (!group) {
       const [taken] = await tx
         .select({ n: count() })
         .from(enrollments)
         .where(and(eq(enrollments.classId, id), eq(enrollments.status, "active")));
-      if (taken.n > 1) return { ok: false, error: "tooMany" };
+      if (taken.n > 1) return { ok: false as const, error: "tooMany" as const };
     }
     await tx
       .update(classes)
@@ -450,14 +455,22 @@ export async function updateClass(
         nameEn: input.nameEn,
         level: input.level,
         type: input.type,
-        billing: group ? input.billing : "session",
+        billing,
         priceToman: input.price,
         description: input.description,
         isPublic: group && input.isPublic,
       })
       .where(eq(classes.id, id));
-    return { ok: true };
+    if (input.price !== cls.price) await tx.delete(classPrices).where(eq(classPrices.classId, id));
+    const issued =
+      billing === cls.billing
+        ? []
+        : await switchBilling(tx, teacherId, id, billing, input.price, now);
+    return { ok: true as const, issued };
   });
+  if (!result.ok) return result;
+  for (const invoiceId of result.issued) await notifyIssued(invoiceId);
+  return { ok: true };
 }
 
 /** Archiving hides a class. Only possible once nobody is in it. */

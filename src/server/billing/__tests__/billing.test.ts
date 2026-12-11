@@ -7,10 +7,12 @@ import { db } from "@/db";
 import {
   attendance,
   billedSessions,
+  classPrices,
   enrollments,
   files,
   invoices,
   payments,
+  receipts,
   sessions,
   smsMessages,
   studentCredits,
@@ -18,7 +20,7 @@ import {
   teacherLearners,
 } from "@/db/schema";
 import { fromTehranTime } from "@/lib/format";
-import { createClass, moveLearner, newClassSchema } from "@/server/classes/classes";
+import { createClass, moveLearner, newClassSchema, updateClass } from "@/server/classes/classes";
 import { cancelSession, markHeld } from "@/server/classes/sessions";
 import { createTeacher, createUser, resetDb } from "@/test/factories";
 import {
@@ -28,11 +30,10 @@ import {
   draftSessions,
   issueInvoices,
   setExempt,
-  voidInvoice,
+  deleteInvoice,
 } from "../invoices";
 import { invoiceDetail } from "../detail";
 import {
-  addPrice,
   approveReceipt,
   moveCreditProposal,
   recordPayment,
@@ -135,9 +136,9 @@ describe("per-session invoices for a private class", () => {
   it("charges held sessions at the price of their day; absences count, excused and cancelled do not", async () => {
     const { sara, classId } = await monthOfSessions();
     // 650,000 until 7 Nov, then 700,000: 8 Nov is the first session at the new price.
-    expect(
-      await addPrice(teacherId, { classId, price: 700_000, effectiveFrom: "2026-11-08" }),
-    ).toEqual({ ok: true });
+    await db
+      .insert(classPrices)
+      .values({ classId, priceToman: 700_000, effectiveFrom: "2026-11-08" });
 
     const id = await draftSessions(teacherId, classId, sara, later);
     expect(id).not.toBeNull();
@@ -178,6 +179,27 @@ describe("per-session invoices for a private class", () => {
     expect(row.cancelledBy).toBe("teacher");
   });
 
+  it("a price edited on the class applies to every session not invoiced yet", async () => {
+    const { sara, classId } = await monthOfSessions();
+    await db
+      .insert(classPrices)
+      .values({ classId, priceToman: 700_000, effectiveFrom: "2026-11-08" });
+    const edit = {
+      nameFa: "خصوصی",
+      nameEn: null,
+      level: "A2" as const,
+      type: "private" as const,
+      billing: "session" as const,
+      price: 800_000,
+      description: null,
+      isPublic: false,
+    };
+    expect(await updateClass(teacherId, classId, edit)).toEqual({ ok: true });
+    expect(await db.select().from(classPrices)).toHaveLength(0);
+    await draftSessions(teacherId, classId, sara, later);
+    expect((await listInvoiceRows(teacherId, later))[0].total).toBe(8 * 800_000);
+  });
+
   it("is idempotent: a session is billed once", async () => {
     const { sara, classId } = await monthOfSessions();
     expect(await draftSessions(teacherId, classId, sara, later)).not.toBeNull();
@@ -206,10 +228,12 @@ describe("per-session invoices for a private class", () => {
     expect((await listInvoiceRows(teacherId, later))[0].total).toBe(8 * 650_000);
   });
 
-  it("a voided invoice frees its sessions for a new draft", async () => {
+  it("a deleted invoice is gone, and its sessions go on a new draft", async () => {
     const { sara, classId } = await monthOfSessions();
     const first = (await draftSessions(teacherId, classId, sara, later))!;
-    expect(await voidInvoice(teacherId, first)).toEqual({ ok: true });
+    expect(await deleteInvoice(teacherId, first)).toEqual({ ok: true });
+    expect(await db.select().from(invoices)).toHaveLength(0);
+    expect(await deleteInvoice(teacherId, first)).toEqual({ ok: false, error: "not_found" });
     const next = (await draftSessions(teacherId, classId, sara, later))!;
     const detail = await invoiceDetail(next, { teacherId }, later);
     expect(detail!.lines).toHaveLength(8);
@@ -230,7 +254,7 @@ describe("per-session invoices for a private class", () => {
     const otherId = (await createTeacher(db, other.id)).id;
     expect(await invoiceDetail(id, { teacherId: otherId }, later)).toBeNull();
     expect(await issueInvoices(otherId, [id])).toEqual([]);
-    expect(await voidInvoice(otherId, id)).toEqual({ ok: false, error: "not_found" });
+    expect(await deleteInvoice(otherId, id)).toEqual({ ok: false, error: "not_found" });
   });
 });
 
@@ -267,20 +291,20 @@ describe("payments and credit", () => {
     await pay(sara, undefined, 300_000);
     expect(await creditBalance(db, sara)).toBe(300_000);
     const [{ classId }] = await db.select({ classId: invoices.classId }).from(invoices);
-    await voidInvoice(teacherId, id);
+    await deleteInvoice(teacherId, id);
     const next = (await draftSessions(teacherId, classId, sara, later))!;
     expect((await invoiceDetail(next, { teacherId }, later))!.row.total).toBe(
       8 * 650_000 - 300_000,
     );
     expect(await creditBalance(db, sara)).toBe(0);
-    await voidInvoice(teacherId, next);
+    await deleteInvoice(teacherId, next);
     expect(await creditBalance(db, sara)).toBe(300_000);
   });
 
   it("an invoice with payments can't be voided", async () => {
     const { sara, id } = await issued();
     await pay(sara, id, 100_000);
-    expect(await voidInvoice(teacherId, id)).toEqual({ ok: false, error: "has_payments" });
+    expect(await deleteInvoice(teacherId, id)).toEqual({ ok: false, error: "has_payments" });
   });
 
   it("a draft can't be paid", async () => {
@@ -319,6 +343,14 @@ describe("receipts", () => {
     if (!sent.ok) throw new Error(sent.error);
     return { sara, id, receiptId: sent.id };
   }
+
+  it("an invoice with a pending receipt can't be deleted; a rejected one goes with it", async () => {
+    const { id, receiptId } = await pending();
+    expect(await deleteInvoice(teacherId, id)).toEqual({ ok: false, error: "has_receipt" });
+    expect(await rejectReceipt(teacherId, receiptId, "unreadable")).toMatchObject({ ok: true });
+    expect(await deleteInvoice(teacherId, id)).toEqual({ ok: true });
+    expect(await db.select().from(receipts)).toHaveLength(0);
+  });
 
   it("approving records a payment at the amount the teacher saw, once", async () => {
     const { id, receiptId } = await pending();
@@ -409,6 +441,58 @@ describe("group courses and moves", () => {
   });
 });
 
+describe("changing how a class is paid", () => {
+  const edit = (billing: "session" | "course", price: number) => ({
+    nameFa: "گروه",
+    nameEn: null,
+    level: "A2" as const,
+    type: "group" as const,
+    billing,
+    price,
+    description: null,
+    isPublic: false,
+  });
+
+  it("to per session: the course fee is voided and what was paid becomes credit", async () => {
+    const [a, b] = [await learner("+989130000001", "علی"), await learner("+989130000002", "سارا")];
+    const { classId, list } = await makeClass("group", [a, b], "6500000");
+    const fee = (id: string) => db.select().from(invoices).where(eq(invoices.studentId, id));
+    await recordPayment(teacherId, {
+      studentId: a,
+      invoiceId: (await fee(a))[0].id,
+      amount: 1_000_000,
+      paidOn: "2026-10-20",
+      method: "card",
+    });
+    expect(await updateClass(teacherId, classId, edit("session", 300_000), later)).toEqual({
+      ok: true,
+    });
+    expect(await listInvoiceRows(teacherId, later)).toEqual([]);
+    expect(await creditBalance(db, a)).toBe(1_000_000);
+    expect(await creditBalance(db, b)).toBe(0);
+    // Ali's credit comes off his sessions invoice; nothing is charged twice.
+    expect(
+      await markHeld(teacherId, list[0].id, { [a]: "present", [b]: "present" }, later),
+    ).toEqual({ ok: true });
+    const id = (await draftSessions(teacherId, classId, a, later))!;
+    expect((await invoiceDetail(id, { teacherId }, later))!.row.total).toBe(300_000 - 300_000);
+    expect(await creditBalance(db, a)).toBe(700_000);
+  });
+
+  it("to whole course: each active learner gets the course fee", async () => {
+    const [a, b] = [await learner("+989130000001", "علی"), await learner("+989130000002", "سارا")];
+    const { classId } = await makeClass("group", [a, b], "300000", "08:00", "session");
+    expect(await updateClass(teacherId, classId, edit("course", 5_000_000), later)).toEqual({
+      ok: true,
+    });
+    const rows = await listInvoiceRows(teacherId, later);
+    expect(rows.map((r) => [r.kind, r.status, r.total])).toEqual([
+      ["course", "issued", 5_000_000],
+      ["course", "issued", 5_000_000],
+    ]);
+  });
+});
+
 describe("the sweep", () => {
   it("waits for the class's last session, then drafts once, even if run twice", async () => {
     const sara = await learner("+989130000001", "سارا");
@@ -425,15 +509,14 @@ describe("the sweep", () => {
     expect(await db.select().from(attendance)).toHaveLength(10);
   });
 
-  it("bills what a learner who left didn't pay yet, and leaves a voided invoice to the teacher", async () => {
+  it("sweeps a class once: an invoice the teacher deleted isn't drafted again", async () => {
     const { sara, classId } = await monthOfSessions();
     const id = (await draftSessions(teacherId, classId, sara, later))!;
     await runBillingSweep(teacherId, later);
     expect(await listInvoiceRows(teacherId, later)).toHaveLength(1);
-    expect(await voidInvoice(teacherId, id)).toEqual({ ok: true });
+    expect(await deleteInvoice(teacherId, id)).toEqual({ ok: true });
     await runBillingSweep(teacherId, later);
-    const rows = await listInvoiceRows(teacherId, later);
-    expect(rows.map((r) => r.status)).toEqual(["void"]);
+    expect(await listInvoiceRows(teacherId, later)).toEqual([]);
   });
 
   it("sends each reminder once", async () => {

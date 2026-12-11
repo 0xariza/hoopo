@@ -1,0 +1,1 @@
+ALTER TABLE "classes" ADD COLUMN "billed_through" timestamp with time zone;

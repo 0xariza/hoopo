@@ -58,6 +58,11 @@ export const classes = pgTable(
     /** Group classes only: shown on the landing page while seats are free. */
     isPublic: boolean().notNull().default(false),
     archivedAt: timestamp({ withTimezone: true }),
+    /**
+     * Paid per session: the start of the last session the end-of-class sweep has billed. The sweep
+     * runs again only for a session after it, so it never re-drafts an invoice the teacher deleted.
+     */
+    billedThrough: timestamp({ withTimezone: true }),
     ...timestamps,
   },
   (t) => [
