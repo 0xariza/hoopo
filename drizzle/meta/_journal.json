@@ -232,6 +232,13 @@
       "when": 1797000393779,
       "tag": "0032_class_billed_through",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797007372837,
+      "tag": "0033_class_price_free",
+      "breakpoints": true
     }
   ]
 }

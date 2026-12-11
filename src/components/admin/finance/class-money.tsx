@@ -31,6 +31,16 @@ export async function ClassMoney({
   const card = "space-y-4 rounded-card border border-hairline bg-white p-6";
   const heading = "font-sans text-lg font-extrabold normal-case tracking-normal";
 
+  if (cls.priceToman === 0)
+    return (
+      <section aria-labelledby="money" className={card}>
+        <h2 id="money" className={heading}>
+          {t("title")}
+        </h2>
+        <p>{t("free")}</p>
+      </section>
+    );
+
   if (cls.billing === "course") {
     const rows = (await listInvoiceRows(teacherId, new Date())).filter(
       (r) => r.classId === cls.id && r.kind === "course" && r.status === "issued",

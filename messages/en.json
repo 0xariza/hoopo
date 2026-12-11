@@ -512,7 +512,8 @@
         "summaryPrivate": "Once the class's last session is held, the learner pays for the held sessions; absences count.",
         "summarySession": "Once the class's last session is held, each learner gets their own invoice for the held sessions; absences count.",
         "summaryCourse": "Each learner pays the whole course fee once, at the start, however many sessions they attend.",
-        "invoicesStay": "This class has invoices. They stay as they are; the change applies to invoices from now on."
+        "invoicesStay": "This class has invoices. They stay as they are; the change applies to invoices from now on.",
+        "priceFree": "A free class: no invoices are made."
       },
       "errors": {
         "level": "Choose a level.",
@@ -637,7 +638,8 @@
         "end": "End",
         "moveShort": "Move",
         "billing": "Payment",
-        "priceGroupSession": "{amount} per learner, per session"
+        "priceGroupSession": "{amount} per learner, per session",
+        "free": "Free"
       },
       "attendance": {
         "title": "Session {n} was held",
@@ -1709,7 +1711,8 @@
         "noneUnbilled": "No held session is waiting for an invoice.",
         "sessionsCount": "{count, plural, one {# session} other {# sessions}}",
         "billNow": "Invoice up to today",
-        "billing": "Creating…"
+        "billing": "Creating…",
+        "free": "This class is free, so no invoices are made. To charge for it, change the price in \"Edit\"."
       }
     }
   },

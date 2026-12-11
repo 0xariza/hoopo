@@ -131,9 +131,13 @@ export function EditClassForm({
               {t("form.toman")}
             </span>
           </div>
-          {err("price") && <p className="text-sm font-medium text-red-700">{err("price")}</p>}
+          {err("price") ? (
+            <p className="text-sm font-medium text-red-700">{err("price")}</p>
+          ) : (
+            price === "0" && <p className="text-sm">{t("form.priceFree")}</p>
+          )}
         </div>
-        <BillingSummary type={type} billing={billing} />
+        {price !== "0" && <BillingSummary type={type} billing={billing} />}
       </section>
 
       <section aria-labelledby="sec-display" className={section}>

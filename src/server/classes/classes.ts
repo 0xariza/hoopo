@@ -48,10 +48,12 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const inTeachersClass = (teacherId: string) =>
   sql`exists (select 1 from ${classes} c where c.id = ${enrollments.classId} and c.teacher_id = ${teacherId})`;
 
+/** Toman; 0 is a free class, but it has to be typed: a blank field is an error, not free. */
 const money = z
   .string()
+  .refine((v) => /\d/.test(toLatinDigits(v)), "price")
   .transform((v) => Number(toLatinDigits(v).replace(/[^\d]/g, "")))
-  .pipe(z.number().int("price").min(1, "price").max(1_000_000_000, "price"));
+  .pipe(z.number().int("price").min(0, "price").max(1_000_000_000, "price"));
 
 const jsonArray = <T extends z.ZodType>(item: T, key: string) =>
   z

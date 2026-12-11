@@ -122,7 +122,7 @@ describe("newClassSchema", () => {
       "tooMany",
     ],
     [{ sessionMinutes: "50" }, "sessionMinutes", "sessionMinutes"],
-    [{ price: "0" }, "price", "price"],
+    [{ price: "" }, "price", "price"],
   ])("refuses %o", (overrides, field, key) => {
     const r = newClassSchema.safeParse({
       nameFa: "صبح A2",
@@ -142,6 +142,19 @@ describe("newClassSchema", () => {
     });
     expect(r.success).toBe(false);
     expect(r.error!.issues.map((i) => [i.path[0], i.message])).toContainEqual([field, key]);
+  });
+});
+
+describe("a free class", () => {
+  it("takes a typed ۰ as free; a blank price is still an error", () => {
+    expect(form({ price: "۰" }).price).toBe(0);
+    expect(newClassSchema.safeParse({ ...form(), price: "" }).success).toBe(false);
+  });
+
+  it("issues no invoice when a learner joins", async () => {
+    const a = await learner();
+    const id = await created({ price: "0", studentIds: JSON.stringify([a]) });
+    expect(await db.select().from(invoices).where(eq(invoices.classId, id))).toHaveLength(0);
   });
 });
 

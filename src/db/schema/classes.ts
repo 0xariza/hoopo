@@ -69,7 +69,7 @@ export const classes = pgTable(
     check("classes_billing_check", sql`${t.type} = 'group' or ${t.billing} = 'session'`),
     check("classes_session_count_check", sql`${t.sessionCount} between 1 and 60`),
     check("classes_session_minutes_check", sql`${t.sessionMinutes} between 15 and 240`),
-    check("classes_price_check", sql`${t.priceToman} > 0`),
+    check("classes_price_check", sql`${t.priceToman} >= 0`),
     check("classes_public_check", sql`not (${t.isPublic} and ${t.type} = 'private')`),
     index().on(t.archivedAt),
   ],

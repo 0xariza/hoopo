@@ -200,6 +200,14 @@ describe("per-session invoices for a private class", () => {
     expect((await listInvoiceRows(teacherId, later))[0].total).toBe(8 * 800_000);
   });
 
+  it("a free class draws no invoice", async () => {
+    const sara = await learner("+989130000001", "سارا");
+    const { classId, list } = await makeClass("private", [sara], "0");
+    await hold(list[0].id, sara, "present");
+    expect(await draftSessions(teacherId, classId, sara, later)).toBeNull();
+    expect(await db.select().from(invoices)).toHaveLength(0);
+  });
+
   it("is idempotent: a session is billed once", async () => {
     const { sara, classId } = await monthOfSessions();
     expect(await draftSessions(teacherId, classId, sara, later)).not.toBeNull();

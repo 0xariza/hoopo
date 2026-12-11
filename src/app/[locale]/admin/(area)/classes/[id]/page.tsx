@@ -117,14 +117,16 @@ async function ClassView({
     ],
     [
       t("detail.price"),
-      t(
-        cls.type === "private"
-          ? "detail.pricePrivate"
-          : cls.billing === "session"
-            ? "detail.priceGroupSession"
-            : "detail.priceGroup",
-        { amount: formatToman(cls.priceToman, locale) },
-      ),
+      cls.priceToman === 0
+        ? t("detail.free")
+        : t(
+            cls.type === "private"
+              ? "detail.pricePrivate"
+              : cls.billing === "session"
+                ? "detail.priceGroupSession"
+                : "detail.priceGroup",
+            { amount: formatToman(cls.priceToman, locale) },
+          ),
     ],
   ];
   if (cls.type === "group")

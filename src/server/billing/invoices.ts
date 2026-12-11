@@ -119,7 +119,7 @@ async function priceChanges(exec: Pick<Db, "select">, classId: string) {
  * A learner's invoice for a class paid per session: one line per held session not billed yet, at
  * the price of that day, less any credit. Drafted once the class's last session is held (the
  * daily sweep), or earlier by the teacher, e.g. for a learner who left. Null when the class isn't
- * paid per session or there is nothing to bill.
+ * paid per session or there is nothing to bill (a free class included).
  */
 export async function draftSessions(
   teacherId: string,
@@ -135,22 +135,20 @@ export async function draftSessions(
       .for("update");
     if (!cls || cls.billing !== "session") return null;
     const charge = await chargeableSessions(tx, classId, studentId);
-    if (!charge.length) return null;
+    const changes = await priceChanges(tx, classId);
+    const lines = charge.map((s) => ({
+      kind: "session" as const,
+      description: tehranDateKey(s.startsAt),
+      sessionId: s.id,
+      amountToman: priceOn(cls.price, changes, tehranDateKey(s.startsAt)),
+    }));
+    if (!lines.some((l) => l.amountToman > 0)) return null;
 
     const [inv] = await tx
       .insert(invoices)
       .values({ teacherId, studentId, classId, kind: "sessions", shortCode: newCode() })
       .returning({ id: invoices.id });
-    const changes = await priceChanges(tx, classId);
-    await tx.insert(invoiceLines).values(
-      charge.map((s) => ({
-        invoiceId: inv.id,
-        kind: "session" as const,
-        description: tehranDateKey(s.startsAt),
-        sessionId: s.id,
-        amountToman: priceOn(cls.price, changes, tehranDateKey(s.startsAt)),
-      })),
-    );
+    await tx.insert(invoiceLines).values(lines.map((l) => ({ ...l, invoiceId: inv.id })));
     await tx
       .insert(billedSessions)
       .values(charge.map((s) => ({ sessionId: s.id, studentId, invoiceId: inv.id })));
@@ -160,7 +158,7 @@ export async function draftSessions(
   });
 }
 
-/** A whole-course fee, issued the moment the learner joins. Null if they already have one. */
+/** A whole-course fee, issued the moment the learner joins. Null if they already have one, or the class is free. */
 export async function createCourseInvoice(
   tx: Tx,
   teacherId: string,
@@ -169,6 +167,7 @@ export async function createCourseInvoice(
   fee: number,
   now: Date,
 ): Promise<string | null> {
+  if (fee <= 0) return null;
   const [taken] = await tx
     .select({ id: invoices.id })
     .from(invoices)

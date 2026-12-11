@@ -123,7 +123,7 @@ export function ClassForm({
     })),
   );
   const [startsOn, setStartsOn] = useState(defaults.startsOn);
-  const [price, setPrice] = useState(defaults.price ? String(defaults.price) : "");
+  const [price, setPrice] = useState(defaults.price == null ? "" : String(defaults.price));
   const [isPublic, setIsPublic] = useState(defaults.isPublic);
   const [picks, setPicks] = useState(defaults.studentIds);
 
@@ -288,19 +288,23 @@ export function ClassForm({
             </div>
             <p className={`text-sm ${err("price") ? "font-medium text-red-700" : "text-body/80"}`}>
               {err("price") ??
-                (priceValue > 0 &&
-                  (type === "group" && billing === "course"
-                    ? t("form.priceHintGroup", { count: n(sessionCount) })
-                    : t(
-                        type === "private" ? "form.priceHintPrivate" : "form.priceHintGroupSession",
-                        {
-                          count: n(sessionCount),
-                          total: formatToman(priceValue * sessionCount, locale),
-                        },
-                      )))}
+                (price === "0"
+                  ? t("form.priceFree")
+                  : priceValue > 0 &&
+                    (type === "group" && billing === "course"
+                      ? t("form.priceHintGroup", { count: n(sessionCount) })
+                      : t(
+                          type === "private"
+                            ? "form.priceHintPrivate"
+                            : "form.priceHintGroupSession",
+                          {
+                            count: n(sessionCount),
+                            total: formatToman(priceValue * sessionCount, locale),
+                          },
+                        )))}
             </p>
           </div>
-          <BillingSummary type={type} billing={billing} />
+          {price !== "0" && <BillingSummary type={type} billing={billing} />}
         </section>
 
         <section aria-labelledby="sec-display" className={section}>
