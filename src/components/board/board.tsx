@@ -241,6 +241,7 @@ export function Board({
   locked = false,
   timer,
   onTimer,
+  onSavePlan,
   cue,
   onCue,
   allPages,
@@ -266,6 +267,8 @@ export function Board({
   timer?: number | null;
   /** The teacher starts the class timer, or stops it (null). */
   onTimer?: (end: number | null) => void;
+  /** The teacher's "save to lesson plan", shown in the download menu. */
+  onSavePlan?: () => void;
   /** What the teacher's listening clip does, for a learner's copy to follow. */
   cue?: Cue | null;
   /** The teacher plays, pauses or moves a listening clip. */
@@ -1906,25 +1909,12 @@ export function Board({
             )}
 
             <div className="ms-auto flex items-center gap-1 text-sm">
-              {/* − and + right in the bar; Fit and Download wait in the value's menu. */}
               <ToolButton
-                icon={Minus}
-                label={t("zoomOut")}
-                onClick={() => moveCam(zoomAt(cam, [size.width / 2, size.height / 2], 0.8), true)}
-              />
-              <ToolButton
-                label={t("zoomValue", { value: Math.round(z * 100) / 100 })}
-                tip={t("zoomMenu")}
-                trailing={ChevronDown}
-                pressed={menu === "zoom" || menu === "export"}
-                expanded={menu === "zoom"}
-                onClick={() => setMenu(menu === "zoom" ? null : "zoom")}
-                wide
-              />
-              <ToolButton
-                icon={Plus}
-                label={t("zoomIn")}
-                onClick={() => moveCam(zoomAt(cam, [size.width / 2, size.height / 2], 1.25), true)}
+                icon={Download}
+                label={t("export")}
+                pressed={menu === "export"}
+                expanded={menu === "export"}
+                onClick={() => setMenu(menu === "export" ? null : "export")}
               />
               {trail}
             </div>
@@ -2140,19 +2130,6 @@ export function Board({
               ) : null}
             </div>
           )}
-          {menu === "zoom" && (
-            <div className="absolute end-2 top-full mt-2 w-60 rounded-[14px] border border-hairline bg-white p-1.5 text-navy shadow-[0_12px_32px_rgba(27,37,64,.18)]">
-              <MenuRow
-                icon={Maximize}
-                label={t("fit")}
-                onClick={() => {
-                  fitAll();
-                  setMenu(null);
-                }}
-              />
-              <MenuRow icon={Download} label={t("export")} onClick={() => setMenu("export")} />
-            </div>
-          )}
           {menu === "plan" && (
             <div className="absolute start-2 top-full mt-2 w-64 max-w-[calc(100%-1rem)] rounded-[14px] border border-hairline bg-white p-2 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
               <ol className="space-y-1">
@@ -2257,10 +2234,46 @@ export function Board({
                   {label}
                 </button>
               ))}
+              {onSavePlan && (
+                <div className="mt-1 border-t border-hairline pt-1">
+                  <MenuRow
+                    icon={NotebookText}
+                    label={t("exportPlan")}
+                    onClick={() => {
+                      setMenu(null);
+                      onSavePlan();
+                    }}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>,
       )}
+
+      {/* Zoom floats at the board's bottom corner, off the crowded bar; a phone pinches instead. */}
+      <div
+        data-ui
+        className="absolute bottom-3 z-10 ltr:start-3 rtl:end-3 flex items-center gap-0.5 rounded-full border border-white/70 bg-white/55 p-0.5 shadow-[0_10px_30px_rgba(27,37,64,.18),inset_0_1px_0_rgba(255,255,255,.9)] backdrop-blur-xl backdrop-saturate-150 max-md:hidden [&_button:hover]:bg-navy/10 [&_button]:min-h-9 [&_button]:min-w-9 [&_button]:rounded-full [&_button]:text-navy"
+      >
+        <ToolButton
+          icon={Minus}
+          label={t("zoomOut")}
+          onClick={() => moveCam(zoomAt(cam, [size.width / 2, size.height / 2], 0.8), true)}
+        />
+        <ToolButton
+          icon={Maximize}
+          label={t("zoomValue", { value: Math.round(z * 100) / 100 })}
+          tip={t("fit")}
+          onClick={fitAll}
+          wide
+        />
+        <ToolButton
+          icon={Plus}
+          label={t("zoomIn")}
+          onClick={() => moveCam(zoomAt(cam, [size.width / 2, size.height / 2], 1.25), true)}
+        />
+      </div>
 
       {/* The page's own controls (live class switches, the page's name) float under the bar. */}
       {children && (

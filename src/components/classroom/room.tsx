@@ -63,6 +63,7 @@ import {
   useTalkingWhileMuted,
   useWakeLock,
 } from "./hooks";
+import { FloatingFaces } from "./floating-faces";
 import { FloatWindow, floatSupported, useFloatWindow } from "./float-window";
 import { ChatPanel, ConfirmDialog, PeoplePanel, VisitorPanel } from "./panels";
 import { ReactionStream, ReactionTray, useReactions } from "./reactions";
@@ -129,6 +130,8 @@ export function Room({
   const [view, setView] = useState<View>("speaker");
   // The class view to go back to from the board (grid or speaker).
   const [classView, setClassView] = useState<View>("speaker");
+  // A phone's class view: everyone in a grid (its default) or the speaker big with the faces below.
+  const [phoneSpeaker, setPhoneSpeaker] = useState(false);
   // The room's top bar, which the board's own bar joins.
   const [barHost, setBarHost] = useState<HTMLElement | null>(null);
   // A phone typing in the chat: the board folds to a strip and the bottom bar steps aside.
@@ -342,11 +345,21 @@ export function Room({
   const gridView = !narrow && view === "grid" && !pinnedTrack && !shareShown && !presenting;
   // While you present a whole screen or tab, the big spot holds the "presenting" card instead.
   // A phone without the board or a screen is Meet's grid: everyone else fills it, you float on top.
-  const phoneGrid = narrow && !boardShown && !pinnedTrack && !shareShown && !presenting;
+  const phoneGrid =
+    narrow && !phoneSpeaker && !boardShown && !pinnedTrack && !shareShown && !presenting;
+  const phoneBig = narrow && phoneSpeaker && !boardShown && !shareShown && !presenting;
   const main =
     boardShown || gridView || phoneGrid
       ? undefined
-      : (pinnedTrack ?? shareShown ?? (presenting ? undefined : speaker));
+      : (pinnedTrack ??
+        shareShown ??
+        (presenting
+          ? undefined
+          : // A phone has no room for an empty big spot: the teacher (or whoever is there) fills it.
+            (speaker ??
+            (landscapePhone || narrow
+              ? (others.find((tr) => isTeacher(tr.participant)) ?? others[0])
+              : undefined))));
 
   // ---- faces: a fixed number of places, the talker comes in where the quietest was ----
   const [faceBox, faceSize] = useBoxSize<HTMLUListElement>();
@@ -506,35 +519,17 @@ export function Room({
       onClick={() => setReacting(!reacting)}
     />
   );
-  const peopleButton = info.visitor ? (
+  // Mona's visitor panel keeps its bar button; the teacher's people list lives in the ⋮ menu.
+  const peopleSlot = !teacher ? (
+    handButton
+  ) : info.visitor ? (
     <BarButton
       icon={ClipboardList}
       label={t("visitor.button")}
       pressed={panel === "visitor"}
       onClick={() => toggle("visitor")}
     />
-  ) : (
-    <BarButton
-      icon={Users}
-      label={hands ? t("controls.peopleHands", { count: hands }) : t("controls.people")}
-      text={
-        <>
-          {n(participants.length)}
-          {hands > 0 && (
-            <>
-              <span aria-hidden="true" className="opacity-50">
-                ·
-              </span>
-              <Hand aria-hidden size={14} className="text-room-cinnamon" />
-              {n(hands)}
-            </>
-          )}
-        </>
-      }
-      pressed={panel === "people"}
-      onClick={() => toggle("people")}
-    />
-  );
+  ) : null;
   const layoutItems: BarMenuItem[] = (
     [
       ["grid", LayoutGrid],
@@ -543,8 +538,9 @@ export function Room({
   ).map(([name, icon]) => ({
     icon,
     label: t(`header.${name}`),
-    pressed: view === name,
+    pressed: narrow ? (name === "speaker") === phoneSpeaker : view === name,
     onClick: () => {
+      if (narrow) return setPhoneSpeaker(name === "speaker");
       setView(name);
       setClassView(name);
     },
@@ -609,14 +605,19 @@ export function Room({
       hint: unread ? n(unread) : undefined,
       onClick: () => toggle("chat"),
     },
-    teacher || info.visitor
+    info.visitor
       ? null
-      : { icon: Users, label: t("controls.people"), onClick: () => toggle("people") },
+      : {
+          icon: Users,
+          label: hands ? t("controls.peopleHands", { count: hands }) : t("controls.people"),
+          hint: teacher ? n(participants.length) : undefined,
+          onClick: () => toggle("people"),
+        },
     teacher
       ? { icon: SmilePlus, label: t("controls.reactLabel"), onClick: () => setReacting(!reacting) }
       : null,
-    // The teacher's Layout button leaves the bar on a tablet (and a learner has none).
-    ...(!narrow && !onBoard && (!teacher || tablet) ? layoutItems : []),
+    // Layout has its own button in the bar, except on a tablet and a phone.
+    ...(!onBoard && (narrow || tablet) ? layoutItems : []),
     teacher && onBoard
       ? { icon: Presentation, label: tb("live.close"), onClick: board.toggle }
       : null,
@@ -671,13 +672,13 @@ export function Room({
   // The room's own controls at the end of the bar (desktop and tablet).
   const trail = (
     <div className="flex items-center gap-1">
-      {teacher && !tablet && !onBoard && (
+      {!tablet && !onBoard && (
         <BarMenu icon={Presentation} label={t("header.layout")} chevron items={layoutItems} />
       )}
       <span aria-hidden="true" className="w-1" />
       {mic}
       {cam}
-      {teacher ? peopleButton : handButton}
+      {peopleSlot}
       {!teacher && reactButton}
       {moreMenu()}
       {leave}
@@ -930,11 +931,11 @@ export function Room({
           {reactionsEl}
           {noticeEl && <div className="absolute inset-x-3 bottom-3 z-10">{noticeEl}</div>}
         </main>
-        <div className="flex w-25 shrink-0 flex-col items-center justify-center gap-1 overflow-x-clip overflow-y-auto [&_[data-tip]]:hidden bg-navy py-2 pe-[env(safe-area-inset-right)] text-white rtl:pe-0 rtl:ps-[env(safe-area-inset-left)]">
+        <div className="flex w-25 shrink-0 flex-wrap content-center-safe items-center justify-center gap-1 overflow-x-clip overflow-y-auto [&_[data-tip]]:hidden bg-navy py-2 pe-[env(safe-area-inset-right)] text-white rtl:pe-0 rtl:ps-[env(safe-area-inset-left)]">
           {!boardShown && viewSwitch}
           {mic}
           {cam}
-          {teacher ? peopleButton : handButton}
+          {peopleSlot}
           {!teacher && reactButton}
           {moreMenu()}
           {leave}
@@ -968,7 +969,18 @@ export function Room({
           )}
         </header>
         {noticeEl && <div className="shrink-0 px-3 pt-2">{noticeEl}</div>}
-        {phoneGrid ? (
+        {phoneBig ? (
+          // Meet's phone speaker view: the speaker fills the screen, you float over it in any corner.
+          <main id="main" className="relative min-h-0 flex-1 p-2">
+            {panelEl ?? spot()}
+            {self && !panelEl && (
+              <FloatingFaces
+                faces={[{ id: "self", corner: "br", node: tile(self, "pip", true) }]}
+              />
+            )}
+            {reactionsEl}
+          </main>
+        ) : phoneGrid ? (
           <main id="main" className="relative flex min-h-0 flex-1 flex-col p-2">
             {panelEl ??
               (faces.length ? (
@@ -1039,11 +1051,18 @@ export function Room({
                   : undefined,
               )}
               {fullButton}
-              {/* Board view: the board fills the screen, the teacher's face stays in a corner. */}
-              {!teacher && boardShown && leadTrack && (
-                <div className="absolute start-2 bottom-2 z-10 h-24 w-18 shadow-lg">
-                  {tile(leadTrack, "pip", true)}
-                </div>
+              {/* Board view: the board fills the screen; the learner's own face and the teacher's float over it, to drag into any corner. */}
+              {!teacher && boardShown && (
+                <FloatingFaces
+                  faces={[
+                    ...(leadTrack
+                      ? [{ id: "lead", corner: "tr" as const, node: tile(leadTrack, "pip", true) }]
+                      : []),
+                    ...(self
+                      ? [{ id: "self", corner: "tl" as const, node: tile(self, "pip", true) }]
+                      : []),
+                  ]}
+                />
               )}
               {droppedEl}
               {reactionsEl}
@@ -1084,7 +1103,7 @@ export function Room({
           >
             {mic}
             {cam}
-            {teacher ? peopleButton : handButton}
+            {peopleSlot}
             {!teacher && reactButton}
             {moreMenu(true)}
           </footer>

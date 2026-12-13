@@ -38,7 +38,7 @@ export type TileAction = { label: string; icon: LucideIcon; onClick: () => void 
 
 /**
  * One person on the stage: their video (or a coloured initial), a name tag with the microphone
- * state, the raised-hand badge and the "their turn" tag. A teal ring shows who is speaking.
+ * state, the raised-hand badge and the "their turn" tag. The name tag turns teal for who is speaking.
  * `actions` adds a ⋮ menu (pin, where your own video goes); `videoStyle` zooms a shared screen.
  */
 export function Tile({
@@ -93,9 +93,9 @@ export function Tile({
     <figure
       ref={box}
       aria-label={name}
-      className={`group/tile relative m-0 size-full overflow-hidden ${small ? "rounded-[14px]" : "rounded-[20px]"} ${
+      className={`group/tile relative m-0 size-full overflow-hidden ${small ? "rounded-[16px]" : "rounded-[28px]"} ${
         showVideo ? "bg-room-raised" : "border border-room-line bg-room-card"
-      } ${speaking || turn ? "ring-3 ring-room-teal ring-inset" : ""}`}
+      }`}
     >
       {showVideo ? (
         <VideoTrack
@@ -137,7 +137,9 @@ export function Tile({
       )}
 
       <figcaption
-        className={`absolute inline-flex items-center gap-1.5 bg-room/75 font-semibold text-room-ink ${
+        className={`absolute inline-flex items-center gap-1.5 font-semibold ${
+          speaking || turn ? "bg-room-teal text-room" : "bg-room/75 text-room-ink"
+        } ${
           small
             ? "bottom-2 start-2 max-w-[calc(100%-1rem)] rounded-[10px] px-2 text-xs"
             : "bottom-3 start-3 h-8.5 max-w-[calc(100%-1.5rem)] rounded-xl px-3 text-[13px]"

@@ -4,10 +4,15 @@ import { Notebook } from "@phosphor-icons/react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { SaveToPlan, usePlanPicker, type SourcePlan } from "@/components/plans/session-plans";
+import {
+  SaveToPlan,
+  usePlanPicker,
+  useSaveToPlan,
+  type SourcePlan,
+} from "@/components/plans/session-plans";
 import { Link } from "@/i18n/navigation";
 import { emptyBoard, type BoardDoc } from "@/lib/board/scene";
-import { savePlanAction, uploadPlanImageAction } from "@/server/plans/actions";
+import { savePlanAction } from "@/server/plans/actions";
 import { PagedBoard } from "./pages";
 import { boardUploader, useBoardSave } from "./use-board";
 
@@ -45,6 +50,7 @@ export function PrepareBoard({
   const [doc, setDoc] = useState(() => initial ?? emptyBoard(crypto.randomUUID()));
   const [page, setPage] = useState(doc.pages[0].id);
   const [plan, setPlan] = useState(session ? target.plan : null);
+  const savePlan = useSaveToPlan(doc, session ? plan : null);
   const { status, save, retry } = useBoardSave(target.id, session ? undefined : savePlanAction);
   const change = (next: BoardDoc) => {
     setDoc(next);
@@ -122,12 +128,12 @@ export function PrepareBoard({
         access="all"
         onChange={change}
         onFromPlan={session ? () => picker.pick(true) : undefined}
-        upload={
-          session ? boardUploader(target.id) : boardUploader(target.id, uploadPlanImageAction)
-        }
+        onSavePlan={session ? savePlan.open : undefined}
+        upload={boardUploader(target.id, session ? "session" : "plan")}
         className="min-h-0 flex-1"
       />
       {picker.element}
+      {savePlan.element}
     </div>
   );
 }

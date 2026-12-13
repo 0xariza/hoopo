@@ -35,7 +35,9 @@ export async function GET(request: Request, { params }: RouteContext<"/api/files
     "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
     "Accept-Ranges": "bytes",
     "X-Content-Type-Options": "nosniff",
-    "Cache-Control": "private, no-store",
+    // A file's id never points at other bytes, so a page picture or clip is kept by the browser
+    // (private: never by a shared cache); documents are still fetched fresh.
+    "Cache-Control": inline ? "private, max-age=86400, immutable" : "private, no-store",
   };
   if (range) headers["Content-Range"] = `bytes ${range.start}-${range.end}/${file.sizeBytes}`;
   return new Response(Readable.toWeb(openFile(file.id, range ?? undefined)) as ReadableStream, {

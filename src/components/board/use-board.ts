@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BoardDoc } from "@/lib/board/scene";
-import { saveBoardAction, uploadBoardImageAction } from "@/server/boards/actions";
+import { saveBoardAction } from "@/server/boards/actions";
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 
@@ -88,17 +88,15 @@ export function useBoardSave(
 }
 
 /** Uploads one page image for the session's board (or the plan's); the file id, or null. */
-export function boardUploader(
-  id: string,
-  action: (
-    id: string,
-    form: FormData,
-  ) => Promise<{ ok: true; fileId: string } | { ok: false }> = uploadBoardImageAction,
-) {
+export function boardUploader(id: string, target: "session" | "plan" = "session") {
   return async (image: Blob, name: string) => {
     const form = new FormData();
+    form.append("id", id);
+    form.append("target", target);
     form.append("file", new File([image], name, { type: image.type }));
-    const result = await action(id, form).catch(() => null);
-    return result?.ok ? result.fileId : null;
+    const result = await fetch("/api/board-files", { method: "POST", body: form })
+      .then((r) => r.json() as Promise<{ ok: boolean; fileId?: string }>)
+      .catch(() => null);
+    return result?.ok ? (result.fileId ?? null) : null;
   };
 }

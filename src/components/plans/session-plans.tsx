@@ -1,6 +1,6 @@
 "use client";
 
-import { CaretDown, Notebook } from "@phosphor-icons/react";
+import { Notebook } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState, type ReactNode } from "react";
 import { buttonClass } from "@/components/ui/button";
@@ -111,11 +111,12 @@ export function usePlanPicker({
 
 /**
  * “Save to plan” on a session's board: over the plan it was copied from (sessions copied before
- * keep their copies), or as a new plan next to it (at the top when it came from none).
+ * keep their copies), or as a new plan next to it (at the top when it came from none). `open()`
+ * asks which (straight to naming when there is no source plan); `element` holds the dialogs.
  */
-export function SaveToPlan({ doc, plan }: { doc: BoardDoc; plan: SourcePlan | null }) {
+export function useSaveToPlan(doc: BoardDoc, plan: SourcePlan | null) {
   const t = useTranslations("Plans");
-  const [menu, setMenu] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [naming, setNaming] = useState(false);
   const [note, setNote] = useState<"saved" | "failed" | null>(null);
   useEffect(() => {
@@ -124,50 +125,40 @@ export function SaveToPlan({ doc, plan }: { doc: BoardDoc; plan: SourcePlan | nu
     return () => clearTimeout(id);
   }, [note]);
 
-  return (
-    <div
-      className="relative flex items-center gap-2"
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false);
-      }}
-    >
+  const element: ReactNode = (
+    <>
       {note && (
-        <p role="status" className={`text-sm ${note === "failed" ? "text-red-700" : ""}`}>
+        <p
+          role="status"
+          className={`fixed start-1/2 bottom-4 z-50 -translate-x-1/2 rounded-pill bg-white px-4 py-2 text-sm font-semibold shadow-lg rtl:translate-x-1/2 ${note === "failed" ? "text-red-700" : "text-ocean"}`}
+        >
           {note === "saved" ? t("session.savedToPlan") : t("errors.notFound")}
         </p>
       )}
-      <button
-        type="button"
-        aria-expanded={menu}
-        onClick={() => setMenu(!menu)}
-        className="flex min-h-touch items-center gap-1.5 rounded-xl border border-line bg-white px-3 text-sm font-bold text-ocean hover:bg-surface"
-      >
-        <Notebook aria-hidden size={18} />
-        {t("session.saveTo")}
-        <CaretDown aria-hidden size={14} />
-      </button>
-      {menu && (
-        <div className="absolute start-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-hairline bg-white p-2 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
-          {plan && (
-            <button
-              type="button"
-              onClick={async () => {
-                setMenu(false);
-                const r = await savePlanAction(plan.id, doc).catch(() => null);
-                setNote(r?.ok ? "saved" : "failed");
-              }}
-              className="block w-full rounded-xl p-3 text-start hover:bg-surface"
-            >
-              <span className="block font-bold text-ocean">
-                {t("session.update", { name: plan.name })}
-              </span>
-              <span className="block text-xs">{t("session.updateHint")}</span>
-            </button>
-          )}
+      {asking && plan && (
+        <Modal
+          title={t("session.saveTo")}
+          closeLabel={t("cancel")}
+          onClose={() => setAsking(false)}
+        >
+          <button
+            type="button"
+            onClick={async () => {
+              setAsking(false);
+              const r = await savePlanAction(plan.id, doc).catch(() => null);
+              setNote(r?.ok ? "saved" : "failed");
+            }}
+            className="block w-full rounded-xl p-3 text-start hover:bg-surface"
+          >
+            <span className="block font-bold text-ocean">
+              {t("session.update", { name: plan.name })}
+            </span>
+            <span className="block text-xs">{t("session.updateHint")}</span>
+          </button>
           <button
             type="button"
             onClick={() => {
-              setMenu(false);
+              setAsking(false);
               setNaming(true);
             }}
             className="block w-full rounded-xl p-3 text-start hover:bg-surface"
@@ -175,7 +166,7 @@ export function SaveToPlan({ doc, plan }: { doc: BoardDoc; plan: SourcePlan | nu
             <span className="block font-bold text-ocean">{t("session.saveNew")}</span>
             <span className="block text-xs">{t("session.saveNewHint")}</span>
           </button>
-        </div>
+        </Modal>
       )}
       {naming && (
         <LabelDialog
@@ -193,6 +184,26 @@ export function SaveToPlan({ doc, plan }: { doc: BoardDoc; plan: SourcePlan | nu
           onClose={() => setNaming(false)}
         />
       )}
-    </div>
+    </>
+  );
+  return { open: () => (plan ? setAsking(true) : setNaming(true)), element };
+}
+
+/** The header button for the same thing. */
+export function SaveToPlan({ doc, plan }: { doc: BoardDoc; plan: SourcePlan | null }) {
+  const t = useTranslations("Plans");
+  const save = useSaveToPlan(doc, plan);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={save.open}
+        className="flex min-h-touch items-center gap-1.5 rounded-xl border border-line bg-white px-3 text-sm font-bold text-ocean hover:bg-surface"
+      >
+        <Notebook aria-hidden size={18} />
+        {t("session.saveTo")}
+      </button>
+      {save.element}
+    </>
   );
 }

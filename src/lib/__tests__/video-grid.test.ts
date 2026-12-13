@@ -28,6 +28,9 @@ describe("videoFit", () => {
     expect(videoFit(hd, hd)).toBe("cover");
     expect(videoFit({ width: 1300, height: 700 }, hd)).toBe("cover");
     expect(videoFit(hd, null)).toBe("cover");
+    expect(videoFit({ width: 374, height: 720 }, { width: 720, height: 1280 })).toBe("cover"); // phone to phone, full screen
+    expect(videoFit({ width: 1248, height: 824 }, hd)).toBe("cover"); // laptop speaker view
+    expect(videoFit({ width: 850, height: 560 }, hd)).toBe("cover"); // a little taller than the camera
   });
 
   it("shows the whole picture instead of zooming in", () => {

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom";
 import { Board } from "@/components/board/board";
 import { PagedBoard } from "@/components/board/pages";
-import { usePlanPicker } from "@/components/plans/session-plans";
+import { usePlanPicker, useSaveToPlan } from "@/components/plans/session-plans";
 import { boardUploader, useBoardSave } from "@/components/board/use-board";
 import type { Box } from "@/lib/board/geometry";
 import {
@@ -263,6 +263,8 @@ export function useClassBoard(info: ClassroomInfo) {
     apply,
     goTo: goToPage,
   });
+  // The class's board can be kept as a new lesson plan (from the download menu).
+  const savePlan = useSaveToPlan(doc ?? emptyBoard(""), null);
 
   const setAttr = (key: "board" | "follow" | "write", on: boolean) =>
     localParticipant.setAttributes({ [key]: on ? "1" : "" }).catch(() => {});
@@ -312,6 +314,7 @@ export function useClassBoard(info: ClassroomInfo) {
             access="all"
             onChange={apply}
             onFromPlan={() => planPicker.pick(true)}
+            onSavePlan={savePlan.open}
             upload={boardUploader(info.sessionId)}
             onView={shareView}
             onLaser={sendLaser}
@@ -334,6 +337,7 @@ export function useClassBoard(info: ClassroomInfo) {
             )}
           </PagedBoard>
           {planPicker.element}
+          {savePlan.element}
         </>
       );
     if (open && page)

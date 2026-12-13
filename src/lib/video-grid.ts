@@ -19,13 +19,13 @@ export function gridTileSize({ width, height }: Size, count: number, gap: number
 }
 
 /**
- * Fill the tile only when the shapes nearly match (at most ~10% of the picture is cut, as in Meet);
+ * Fill the tile only when the shapes nearly match (at most ~20% of the picture is cut);
  * otherwise show the whole picture with bars, so a 4:3 webcam or an upright phone isn't zoomed in.
  */
 export function videoFit(tile: Size, video: Size | null): "cover" | "contain" {
   if (!video?.width || !video.height || !tile.width || !tile.height) return "cover";
   const mismatch = Math.abs(Math.log(tile.width / tile.height / (video.width / video.height)));
-  return mismatch <= Math.log(1.1) ? "cover" : "contain";
+  return mismatch <= Math.log(1.25) ? "cover" : "contain";
 }
 
 /** A shared screen zooms between its normal size and four times that. */

@@ -3013,6 +3013,7 @@
     "paste": "Paste",
     "exportPng": "Picture (PNG)",
     "exportPdf": "PDF · every page, a page per frame",
+    "exportPlan": "Save to lesson plan",
     "exporting": "Preparing the file…",
     "pages": {
       "title": "Pages",
