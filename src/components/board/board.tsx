@@ -4,9 +4,9 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
-  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Files,
-  Lock,
   Circle,
   ClipboardPaste,
   BringToFront,
@@ -58,6 +58,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -193,6 +194,9 @@ type Drag =
 
 /** A new pen point closer than this (screen pixels) to the last adds nothing but weight. */
 const MIN_STEP = 0.75;
+/** The floating pills over the board (zoom, the picked things' actions): frosted glass, round. */
+export const GLASS_BAR =
+  "rounded-full border border-white/70 bg-white/55 text-navy shadow-[0_10px_30px_rgba(27,37,64,.18),inset_0_1px_0_rgba(255,255,255,.9)] backdrop-blur-xl backdrop-saturate-150 [&_button:hover]:bg-navy/10 [&_button.size-11]:w-9 [&_button]:h-9 [&_button]:min-h-9 [&_button]:min-w-9 [&_button]:rounded-full [&_button]:text-navy";
 const SHAPE_ICONS: Record<Shape, LucideIcon> = {
   line: Minus,
   arrow: MoveUpRight,
@@ -223,6 +227,39 @@ const isCover = (i: BoardItem | undefined) => i?.kind === "shape" && !!i.cover;
 const isInk = (t: Tool) => t === "pen" || (SHAPES as readonly string[]).includes(t);
 
 /**
+ * Holds the bar's open menus in <body>, as a zero-height strip under the bar (so each menu keeps
+ * its "top-full" place), above everything else on the page.
+ */
+function MenuLayer({ at, children }: { at: HTMLElement | null; children: ReactNode }) {
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  useLayoutEffect(() => {
+    if (!at) return;
+    const read = () => setRect(at.getBoundingClientRect());
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(at);
+    addEventListener("resize", read);
+    addEventListener("scroll", read, true);
+    return () => {
+      watch.disconnect();
+      removeEventListener("resize", read);
+      removeEventListener("scroll", read, true);
+    };
+  }, [at]);
+  if (!rect) return null;
+  return createPortal(
+    <div
+      data-ui
+      className="fixed z-[60]"
+      style={{ left: rect.left, top: rect.bottom, width: rect.width, height: 0 }}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+/**
  * The endless class board (design: canvas “Hoopo — Whiteboard”). Pan with a drag or the wheel,
  * zoom with a pinch or Ctrl+wheel. The teacher has every tool; a learner who may write can add
  * ink, shapes and notes; otherwise it only shows.
@@ -242,13 +279,13 @@ export function Board({
   timer,
   onTimer,
   onSavePlan,
+  noExport,
   cue,
   onCue,
   allPages,
   lead,
   pageMenu,
   trail,
-  lockNote,
   barTo,
   children,
   className = "",
@@ -269,6 +306,8 @@ export function Board({
   onTimer?: (end: number | null) => void;
   /** The teacher's "save to lesson plan", shown in the download menu. */
   onSavePlan?: () => void;
+  /** No download button: a learner in class has it in the room's ⋮ menu. */
+  noExport?: boolean;
   /** What the teacher's listening clip does, for a learner's copy to follow. */
   cue?: Cue | null;
   /** The teacher plays, pauses or moves a listening clip. */
@@ -291,11 +330,16 @@ export function Board({
    * The page button opens a menu here instead (the live class): the pages, then Paper and
    * Lesson steps, which then leave the bar.
    */
-  pageMenu?: { label: string; list: ReactNode };
+  pageMenu?: {
+    label: string;
+    list: ReactNode;
+    index: number;
+    count: number;
+    step: (by: -1 | 1) => void;
+  };
   /** Controls at the end of the top bar (the live room's own: microphone, people, leave). */
   trail?: ReactNode;
   /** Why a learner's tools are locked, shown beside them (on a phone, instead of them). */
-  lockNote?: string;
   /**
    * The top bar goes into this element instead of over the board (the live room's own top bar,
    * full width); null while that element isn't there yet.
@@ -311,6 +355,7 @@ export function Board({
   const [setBox, size] = useBoxSize<HTMLDivElement>();
   // The top bar's height: what floats on the board (the selection's toolbar, notices) stays below it.
   const [setBar, bar] = useBoxSize<HTMLDivElement>();
+  const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
   const [setSelBar, selBar] = useBoxSize<HTMLDivElement>();
   const [setTextBarBox, textBarBox] = useBoxSize<HTMLDivElement>();
   // A bar that lives elsewhere takes no room on the board.
@@ -384,6 +429,11 @@ export function Board({
   const live = useRef<Point[]>([]);
   const liveEl = useRef<SVGPathElement | null>(null);
   const liveFrame = useRef(0);
+  // While a pointer is down: the board's box (read once, not on every one of a pencil's ~240
+  // events a second) and the points the browser predicts ahead of the pen (drawn, never saved).
+  const box0 = useRef<DOMRect | null>(null);
+  const ahead = useRef<Point[]>([]);
+  const inkByPen = useRef(false);
   // Once a stylus has touched the board, fingers only move and zoom it (a resting palm never
   // draws), and while the stylus is down other touches are ignored.
   const stylus = useRef(false);
@@ -815,7 +865,7 @@ export function Board({
 
   // ---- pointer input ----
   const local = (e: { clientX: number; clientY: number }): Point => {
-    const r = viewport.current!.getBoundingClientRect();
+    const r = box0.current ?? viewport.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
   const selBox = () => union(items.filter((i) => sel.includes(i.id)).map(bbox));
@@ -830,6 +880,14 @@ export function Board({
   };
 
   /** Lets go of whatever was being drawn, erased or picked, keeping the board as it was. */
+  /** Saves the line being drawn (a pen's end, or a new press finding the last line never ended). */
+  const finishInk = (item: Extract<BoardItem, { kind: "stroke" }>) => {
+    cancelAnimationFrame(liveFrame.current);
+    liveFrame.current = 0;
+    commit([...items, ...splitStroke({ ...item, pts: live.current }, newId)]);
+    live.current = [];
+    setDraft(null);
+  };
   const dropDrawing = () => {
     cancelAnimationFrame(liveFrame.current);
     liveFrame.current = 0;
@@ -867,7 +925,9 @@ export function Board({
     id && canEdit(id) && items.some((i) => i.id === id && i.kind === "note") ? id : undefined;
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if ((e.target as Element).closest("[data-ui]") || e.button === 2) return;
+    // A right click is no stroke; a pen's side button (reported as button 2) still writes.
+    if ((e.target as Element).closest("[data-ui]") || (e.button === 2 && e.pointerType !== "pen"))
+      return;
     // Inside the note being typed in: leave the press to the text (caret, selecting words).
     const note = (e.target as Element).closest("[data-note]")?.getAttribute("data-id");
     if (editing && note === editing) return;
@@ -877,6 +937,10 @@ export function Board({
     if (pen) {
       stylus.current = true;
       stylusDown.current = e.pointerId;
+      // The last pen line never got its "up" (a lost event): keep it, as note apps do, not drop it.
+      const stale = drag.current;
+      if (stale?.mode === "ink" && inkByPen.current && live.current.length > 1)
+        finishInk(stale.item);
       // A palm that landed first lets go of the board.
       if (pointers.current.size) {
         pointers.current.clear();
@@ -892,6 +956,7 @@ export function Board({
       if (tool === "text") return setSel([]);
     }
     setMenu(null);
+    box0.current = viewport.current!.getBoundingClientRect();
     pointers.current.set(e.pointerId, local(e));
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -1044,6 +1109,7 @@ export function Board({
         op: hl ? 0.45 : 1,
       };
       live.current = [w];
+      inkByPen.current = e.pointerType === "pen";
       setDraft(item);
       // The line travels with the drag: a quick tap ends before React draws the draft.
       drag.current = { mode: "ink", item };
@@ -1127,6 +1193,7 @@ export function Board({
       // Every point the stylus reported since the last event, not only the last one.
       const pts = live.current;
       const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
+      ahead.current = (e.nativeEvent.getPredictedEvents?.() ?? []).map((ev) => toWorld(local(ev)));
       for (const ev of events.length ? events : [e.nativeEvent]) {
         const q = toWorld(local(ev));
         const last = pts[pts.length - 1];
@@ -1134,7 +1201,7 @@ export function Board({
       }
       liveFrame.current ||= requestAnimationFrame(() => {
         liveFrame.current = 0;
-        liveEl.current?.setAttribute("d", strokePath(live.current));
+        liveEl.current?.setAttribute("d", strokePath([...live.current, ...ahead.current]));
       });
       return;
     }
@@ -1193,6 +1260,8 @@ export function Board({
     if (stylusDown.current === e.pointerId) stylusDown.current = null;
     // A press the board never took (a palm, a click on the controls) ends nothing.
     const ours = pointers.current.delete(e.pointerId);
+    if (!pointers.current.size) box0.current = null;
+    ahead.current = [];
     const d = drag.current;
     // A finger or pen lifts the laser dot; a mouse keeps it while it is over the board.
     if (d?.mode === "laser" && e.pointerType !== "mouse") hideLaser();
@@ -1200,11 +1269,7 @@ export function Board({
     if (!ours || !d || (d.mode === "pinch" && pointers.current.size)) return;
     drag.current = null;
     if (d.mode === "ink") {
-      cancelAnimationFrame(liveFrame.current);
-      liveFrame.current = 0;
-      commit([...items, ...splitStroke({ ...d.item, pts: live.current }, newId)]);
-      live.current = [];
-      setDraft(null);
+      finishInk(d.item);
     } else if (d.mode === "draw" && draft) {
       const tiny =
         draft.kind === "shape" &&
@@ -1454,6 +1519,8 @@ export function Board({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      // A pen that lost its grip without lifting (a system gesture) still ends its stroke.
+      onLostPointerCapture={onPointerUp}
       onPointerLeave={hideLaser}
       onDoubleClick={(e) => {
         // Pointer capture makes the board itself the target: look at what is under the pointer.
@@ -1733,25 +1800,17 @@ export function Board({
            One row when it fits; on narrower boards the tools take a row of their own. ---- */}
       {inBar(
         <div
-          ref={setBar}
+          ref={(el) => {
+            setBar(el);
+            setBarEl(el);
+          }}
           data-ui
           className={`@container z-20 ${barTo === undefined ? "absolute inset-x-0 top-0" : "relative"}`}
         >
           <div className="flex flex-wrap items-center gap-1 bg-navy px-2 py-1.5 text-white shadow-[0_6px_18px_rgba(27,37,64,.18)]">
             <div className="flex min-w-0 items-center gap-1">
               {lead}
-              {pageMenu && (
-                <ToolButton
-                  icon={Files}
-                  label={pageMenu.label}
-                  trailing={ChevronDown}
-                  pressed={menu === "pages"}
-                  expanded={menu === "pages"}
-                  onClick={() => setMenu(menu === "pages" ? null : "pages")}
-                  wide
-                />
-              )}
-              {!pageMenu && (scene.frames.length > 0 || access === "all") && (
+              {(scene.frames.length > 0 || access === "all") && (
                 <ToolButton
                   icon={ListOrdered}
                   label={t("plan")}
@@ -1760,7 +1819,7 @@ export function Board({
                   onClick={() => setMenu(menu === "plan" ? null : "plan")}
                 />
               )}
-              {!pageMenu && access === "all" && onChange && (
+              {access === "all" && onChange && (
                 <ToolButton
                   icon={NotebookText}
                   label={t("paper.title")}
@@ -1781,7 +1840,7 @@ export function Board({
                 // Until the teacher allows it, a learner's tools show but do nothing.
                 inert={locked && access === "none"}
                 title={locked && access === "none" ? t("live.locked") : undefined}
-                className={`${locked && access === "none" ? `opacity-40 ${lockNote ? "@max-[40rem]:hidden" : ""}` : ""} ${lead || trail ? "@max-[40rem]:order-last @max-[40rem]:basis-full" : ""} flex min-w-0 flex-1 items-center justify-center-safe gap-1 overflow-x-auto [scrollbar-width:none] @min-[40rem]:order-last @min-[40rem]:w-full @min-[40rem]:flex-none @min-[40rem]:flex-wrap @min-[40rem]:overflow-visible @min-[40rem]:border-t @min-[40rem]:border-white/10 @min-[40rem]:pt-1 @min-[70rem]:order-none @min-[70rem]:w-auto @min-[70rem]:flex-1 @min-[70rem]:border-0 @min-[70rem]:pt-0`}
+                className={`${locked && access === "none" ? "opacity-40 @max-[40rem]:hidden" : ""} ${lead || trail ? "@max-[40rem]:order-last @max-[40rem]:basis-full" : ""} flex min-w-0 flex-1 items-center justify-center-safe gap-1 overflow-x-auto [scrollbar-width:none] @min-[40rem]:order-last @min-[40rem]:w-full @min-[40rem]:flex-none @min-[40rem]:flex-wrap @min-[40rem]:overflow-visible @min-[40rem]:border-t @min-[40rem]:border-white/10 @min-[40rem]:pt-1 @min-[70rem]:order-none @min-[70rem]:w-auto @min-[70rem]:flex-1 @min-[70rem]:border-0 @min-[70rem]:pt-0`}
               >
                 {navTools.map((k) => (
                   <ToolButton
@@ -1901,360 +1960,341 @@ export function Board({
               </div>
             )}
 
-            {locked && access === "none" && lockNote && (
-              <p className="flex min-h-9 items-center gap-1.5 rounded-pill bg-white/10 px-3 text-sm font-semibold">
-                <Lock aria-hidden size={14} />
-                {lockNote}
-              </p>
-            )}
-
             <div className="ms-auto flex items-center gap-1 text-sm">
-              <ToolButton
-                icon={Download}
-                label={t("export")}
-                pressed={menu === "export"}
-                expanded={menu === "export"}
-                onClick={() => setMenu(menu === "export" ? null : "export")}
-              />
+              {!noExport && (
+                <ToolButton
+                  icon={Download}
+                  label={t("export")}
+                  pressed={menu === "export"}
+                  expanded={menu === "export"}
+                  onClick={() => setMenu(menu === "export" ? null : "export")}
+                />
+              )}
               {trail}
             </div>
           </div>
 
-          {/* The bar's menus open under it. */}
-          {menu === "timer" && onTimer && (
-            <div
-              role="group"
-              aria-label={t("tools.timer")}
-              className="absolute inset-x-0 top-full mx-auto mt-2 flex w-fit flex-wrap gap-1 rounded-[18px] border border-hairline bg-white p-2 text-sm font-semibold text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)]"
-            >
-              {TIMER_MINUTES.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => {
-                    onTimer(Date.now() + n * 60_000);
-                    setMenu(null);
-                  }}
-                  className="min-h-11 rounded-[12px] px-3 hover:bg-surface"
-                >
-                  {t("timer.minutes", { n })}
-                </button>
-              ))}
-              {timer && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onTimer(null);
-                    setMenu(null);
-                  }}
-                  className="min-h-11 rounded-[12px] px-3 text-red-700 hover:bg-red-50"
-                >
-                  {t("timer.stop")}
-                </button>
-              )}
-            </div>
-          )}
-          {menu === "eraser" && tool === "eraser" && (
-            <div
-              role="group"
-              aria-label={t("eraserSize")}
-              className="absolute inset-x-0 top-full mx-auto mt-2 flex w-fit gap-1 rounded-[18px] border border-hairline bg-white p-2 text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)]"
-            >
-              {ERASER_SIZES.map((r, k) => {
-                const name = t(`eraserSizes.${(["small", "medium", "large"] as const)[k]}`);
-                return (
+          {/* The bar's menus open under it, in <body>, so no face or video can cover them. */}
+          <MenuLayer at={barEl}>
+            {menu === "timer" && onTimer && (
+              <div
+                role="group"
+                aria-label={t("tools.timer")}
+                className="absolute inset-x-0 top-full mx-auto mt-2 flex w-fit flex-wrap gap-1 rounded-[18px] border border-hairline bg-white p-2 text-sm font-semibold text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)]"
+              >
+                {TIMER_MINUTES.map((n) => (
                   <button
-                    key={r}
+                    key={n}
                     type="button"
-                    aria-label={name}
-                    aria-pressed={reach === r}
                     onClick={() => {
-                      setReach(r);
+                      onTimer(Date.now() + n * 60_000);
                       setMenu(null);
                     }}
-                    className={`group relative grid h-14 w-16 place-items-center rounded-[12px] ${reach === r ? "bg-surface ring-1 ring-hairline" : "hover:bg-surface"}`}
+                    className="min-h-11 rounded-[12px] px-3 hover:bg-surface"
                   >
-                    <span
-                      className="rounded-full border-2 border-navy"
-                      style={{ width: r * 1.2 + 6, height: r * 1.2 + 6 }}
-                    />
-                    <IconTip text={name} hidden below />
+                    {t("timer.minutes", { n })}
                   </button>
-                );
-              })}
-            </div>
-          )}
-          {menu === "ink" && (isInk(tool) || tool === "highlighter" || tool === "cover") && (
-            <div className="absolute inset-x-0 top-full mx-auto mt-2 w-fit max-w-[calc(100%-1rem)] rounded-[18px] border border-hairline bg-white p-2 text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)]">
-              {(SHAPES.includes(tool as Shape) || penTools.length > 1) && (
-                <div
-                  role="group"
-                  aria-label={t(SHAPES.includes(tool as Shape) ? "tools.shapes" : "tools.pens")}
-                  className={`justify-center gap-1 ${SHAPES.includes(tool as Shape) ? "grid grid-cols-5" : "flex"} ${isInk(tool) ? "mb-2 border-b border-hairline pb-2" : ""}`}
-                >
-                  {(SHAPES.includes(tool as Shape) ? SHAPES : penTools).map((s) => {
-                    const Icon = TOOL_ICONS[s];
-                    return (
-                      <button
-                        key={s}
-                        type="button"
-                        aria-label={t(`tools.${s}`)}
-                        aria-pressed={tool === s}
-                        onClick={() => {
-                          pickTool(s);
-                          setMenu("ink");
-                        }}
-                        className={`group relative grid size-11 place-items-center rounded-[12px] ${tool === s ? "bg-navy text-white" : "hover:bg-surface"}`}
-                      >
-                        <Icon aria-hidden size={20} />
-                        <IconTip text={t(`tools.${s}`)} hidden below />
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {/* Tape: its colour and width. */}
-              {tool === "cover" && (
-                <div className="flex items-center gap-2">
-                  <div role="group" aria-label={t("tapeColor")} className="flex gap-1">
-                    {TAPE_COLORS.map((c, k) => {
-                      const name = t(
-                        `tapeColors.${(["green", "yellow", "pink", "blue"] as const)[k]}`,
-                      );
-                      return (
-                        <button
-                          key={c}
-                          type="button"
-                          aria-label={name}
-                          aria-pressed={tape.color === c}
-                          onClick={() => setTape({ ...tape, color: c })}
-                          className={`group relative grid size-11 place-items-center rounded-[12px] ${tape.color === c ? "bg-surface ring-1 ring-hairline" : "hover:bg-surface"}`}
-                        >
-                          <span
-                            className="h-3 w-7 -rotate-12 rounded-[2px]"
-                            style={{ background: c }}
-                          />
-                          <IconTip text={name} hidden below />
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <span aria-hidden="true" className="h-7 w-px bg-hairline" />
-                  <div role="group" aria-label={t("tapeWidth")} className="flex gap-1">
-                    {TAPE_WIDTHS.map((px, k) => {
-                      const name = t(`tapeWidths.${(["thin", "medium", "thick"] as const)[k]}`);
-                      return (
-                        <button
-                          key={px}
-                          type="button"
-                          aria-label={name}
-                          aria-pressed={tape.width === px}
-                          onClick={() => {
-                            setTape({ ...tape, width: px });
-                            setMenu(null);
-                          }}
-                          className={`group relative grid size-11 place-items-center rounded-[12px] ${tape.width === px ? "bg-surface ring-1 ring-hairline" : "hover:bg-surface"}`}
-                        >
-                          <span className="w-7 rounded-[2px] bg-navy" style={{ height: px / 5 }} />
-                          <IconTip text={name} hidden below />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-              {/* The highlighter keeps its own colour and size. */}
-              {isInk(tool) && (
-                <InkOptions
-                  color={color}
-                  onColor={setColor}
-                  width={width}
-                  onWidth={setWidth}
-                  paper={paper}
-                  shape={
-                    SHAPES.includes(tool as Shape)
-                      ? {
-                          fill: shapeFill,
-                          onFill: setShapeFill,
-                          dash: shapeDash,
-                          onDash: setShapeDash,
-                          closed: isClosed(tool as Shape),
-                        }
-                      : undefined
-                  }
-                />
-              )}
-            </div>
-          )}
-          {menu === "add" && (
-            <div className="absolute inset-x-0 top-full mx-auto mt-2 w-56 rounded-[14px] border border-hairline bg-white p-1.5 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
-              <FileItem
-                icon={ImagePlus}
-                label={t("tools.image")}
-                accept="image/jpeg,image/png,image/webp"
-                onFile={pickImage}
-              />
-              <FileItem
-                icon={FileText}
-                label={t("tools.pdf")}
-                accept="application/pdf"
-                onFile={(f) => {
-                  setMenu(null);
-                  if (f) setPdf(f);
-                }}
-              />
-              <FileItem
-                icon={Music}
-                label={t("tools.audio")}
-                accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/webm,audio/ogg"
-                onFile={pickAudio}
-              />
-            </div>
-          )}
-          {menu === "pages" && pageMenu && (
-            <div className="absolute start-2 top-full mt-2 max-h-[70vh] w-72 max-w-[calc(100%-1rem)] overflow-y-auto rounded-[14px] border border-hairline bg-white p-2 text-navy shadow-[0_12px_32px_rgba(27,37,64,.18)]">
-              {pageMenu.list}
-              {(access === "all" && onChange) || scene.frames.length > 0 ? (
-                <div className="mt-2 border-t border-hairline pt-2">
-                  {access === "all" && onChange && (
-                    <MenuRow
-                      icon={NotebookText}
-                      label={t("paper.title")}
-                      onClick={() => setMenu("paper")}
-                    />
-                  )}
-                  {(scene.frames.length > 0 || access === "all") && (
-                    <MenuRow icon={ListOrdered} label={t("plan")} onClick={() => setMenu("plan")} />
-                  )}
-                </div>
-              ) : null}
-            </div>
-          )}
-          {menu === "plan" && (
-            <div className="absolute start-2 top-full mt-2 w-64 max-w-[calc(100%-1rem)] rounded-[14px] border border-hairline bg-white p-2 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
-              <ol className="space-y-1">
-                {scene.frames.map((f, k) => (
-                  <li key={k}>
+                ))}
+                {timer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onTimer(null);
+                      setMenu(null);
+                    }}
+                    className="min-h-11 rounded-[12px] px-3 text-red-700 hover:bg-red-50"
+                  >
+                    {t("timer.stop")}
+                  </button>
+                )}
+              </div>
+            )}
+            {menu === "eraser" && tool === "eraser" && (
+              <div
+                role="group"
+                aria-label={t("eraserSize")}
+                className="absolute inset-x-0 top-full mx-auto mt-2 flex w-fit gap-1 rounded-[18px] border border-hairline bg-white p-2 text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)]"
+              >
+                {ERASER_SIZES.map((r, k) => {
+                  const name = t(`eraserSizes.${(["small", "medium", "large"] as const)[k]}`);
+                  return (
                     <button
+                      key={r}
                       type="button"
+                      aria-label={name}
+                      aria-pressed={reach === r}
                       onClick={() => {
-                        goTo({ x: f.x, y: f.y - 80, w: f.w, h: f.h + 80 });
+                        setReach(r);
                         setMenu(null);
                       }}
-                      className={`flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-start text-sm text-navy hover:bg-surface ${k === current ? "bg-cinnamon-soft font-semibold" : ""}`}
+                      className={`group relative grid h-14 w-16 place-items-center rounded-[12px] ${reach === r ? "bg-surface ring-1 ring-hairline" : "hover:bg-surface"}`}
                     >
-                      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-teal-soft text-xs font-bold text-teal">
-                        {k + 1}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate" dir="auto">
-                        {f.name}
-                      </span>
-                      {k === current && (
-                        <span className="text-xs text-cinnamon-ink">{t("now")}</span>
-                      )}
+                      <span
+                        className="rounded-full border-2 border-navy"
+                        style={{ width: r * 1.2 + 6, height: r * 1.2 + 6 }}
+                      />
+                      <IconTip text={name} hidden below />
                     </button>
-                  </li>
-                ))}
-              </ol>
-              {access === "all" && scene.frames.length < MAX_FRAMES && (
-                <button
-                  type="button"
-                  onClick={addFrame}
-                  className="mt-1 flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-sm font-semibold text-teal hover:bg-teal-soft"
-                >
-                  <Plus aria-hidden size={18} />
-                  {t("addFrame")}
-                </button>
-              )}
-            </div>
-          )}
-          {menu === "paper" && (
-            // A popover under the bar; a sheet from the bottom on phones.
-            <div className="absolute start-2 top-full mt-2 w-[30rem] max-w-[calc(100%-1rem)] rounded-[18px] border border-hairline bg-white p-4 shadow-[0_16px_40px_rgba(27,37,64,.2)] max-md:fixed max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-auto max-md:max-w-none max-md:rounded-b-none max-md:pb-6">
-              <h2 className="mb-3 font-sans text-base font-bold tracking-normal text-navy normal-case">
-                {t("paper.title")}
-              </h2>
-              <div className="flex gap-3 overflow-x-auto p-1">
-                {PATTERNS.map((kind) => (
+                  );
+                })}
+              </div>
+            )}
+            {menu === "ink" && (isInk(tool) || tool === "highlighter" || tool === "cover") && (
+              <div className="absolute inset-x-0 top-full mx-auto mt-2 w-fit max-w-[calc(100%-1rem)] rounded-[18px] border border-hairline bg-white p-2 text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)]">
+                {(SHAPES.includes(tool as Shape) || penTools.length > 1) && (
+                  <div
+                    role="group"
+                    aria-label={t(SHAPES.includes(tool as Shape) ? "tools.shapes" : "tools.pens")}
+                    className={`justify-center gap-1 ${SHAPES.includes(tool as Shape) ? "grid grid-cols-5" : "flex"} ${isInk(tool) ? "mb-2 border-b border-hairline pb-2" : ""}`}
+                  >
+                    {(SHAPES.includes(tool as Shape) ? SHAPES : penTools).map((s) => {
+                      const Icon = TOOL_ICONS[s];
+                      return (
+                        <button
+                          key={s}
+                          type="button"
+                          aria-label={t(`tools.${s}`)}
+                          aria-pressed={tool === s}
+                          onClick={() => {
+                            pickTool(s);
+                            setMenu("ink");
+                          }}
+                          className={`group relative grid size-11 place-items-center rounded-[12px] ${tool === s ? "bg-navy text-white" : "hover:bg-surface"}`}
+                        >
+                          <Icon aria-hidden size={20} />
+                          <IconTip text={t(`tools.${s}`)} hidden below />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {/* Tape: its colour and width. */}
+                {tool === "cover" && (
+                  <div className="flex items-center gap-2">
+                    <div role="group" aria-label={t("tapeColor")} className="flex gap-1">
+                      {TAPE_COLORS.map((c, k) => {
+                        const name = t(
+                          `tapeColors.${(["green", "yellow", "pink", "blue"] as const)[k]}`,
+                        );
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            aria-label={name}
+                            aria-pressed={tape.color === c}
+                            onClick={() => setTape({ ...tape, color: c })}
+                            className={`group relative grid size-11 place-items-center rounded-[12px] ${tape.color === c ? "bg-surface ring-1 ring-hairline" : "hover:bg-surface"}`}
+                          >
+                            <span
+                              className="h-3 w-7 -rotate-12 rounded-[2px]"
+                              style={{ background: c }}
+                            />
+                            <IconTip text={name} hidden below />
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <span aria-hidden="true" className="h-7 w-px bg-hairline" />
+                    <div role="group" aria-label={t("tapeWidth")} className="flex gap-1">
+                      {TAPE_WIDTHS.map((px, k) => {
+                        const name = t(`tapeWidths.${(["thin", "medium", "thick"] as const)[k]}`);
+                        return (
+                          <button
+                            key={px}
+                            type="button"
+                            aria-label={name}
+                            aria-pressed={tape.width === px}
+                            onClick={() => {
+                              setTape({ ...tape, width: px });
+                              setMenu(null);
+                            }}
+                            className={`group relative grid size-11 place-items-center rounded-[12px] ${tape.width === px ? "bg-surface ring-1 ring-hairline" : "hover:bg-surface"}`}
+                          >
+                            <span
+                              className="w-7 rounded-[2px] bg-navy"
+                              style={{ height: px / 5 }}
+                            />
+                            <IconTip text={name} hidden below />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {/* The highlighter keeps its own colour and size. */}
+                {isInk(tool) && (
+                  <InkOptions
+                    color={color}
+                    onColor={setColor}
+                    width={width}
+                    onWidth={setWidth}
+                    paper={paper}
+                    shape={
+                      SHAPES.includes(tool as Shape)
+                        ? {
+                            fill: shapeFill,
+                            onFill: setShapeFill,
+                            dash: shapeDash,
+                            onDash: setShapeDash,
+                            closed: isClosed(tool as Shape),
+                          }
+                        : undefined
+                    }
+                  />
+                )}
+              </div>
+            )}
+            {menu === "add" && (
+              <div className="absolute inset-x-0 top-full mx-auto mt-2 w-56 rounded-[14px] border border-hairline bg-white p-1.5 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
+                <FileItem
+                  icon={ImagePlus}
+                  label={t("tools.image")}
+                  accept="image/jpeg,image/png,image/webp"
+                  onFile={pickImage}
+                />
+                <FileItem
+                  icon={FileText}
+                  label={t("tools.pdf")}
+                  accept="application/pdf"
+                  onFile={(f) => {
+                    setMenu(null);
+                    if (f) setPdf(f);
+                  }}
+                />
+                <FileItem
+                  icon={Music}
+                  label={t("tools.audio")}
+                  accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/webm,audio/ogg"
+                  onFile={pickAudio}
+                />
+              </div>
+            )}
+            {menu === "plan" && (
+              <div className="absolute start-2 top-full mt-2 w-64 max-w-[calc(100%-1rem)] rounded-[14px] border border-hairline bg-white p-2 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
+                <ol className="space-y-1">
+                  {scene.frames.map((f, k) => (
+                    <li key={k}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          goTo({ x: f.x, y: f.y - 80, w: f.w, h: f.h + 80 });
+                          setMenu(null);
+                        }}
+                        className={`flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-start text-sm text-navy hover:bg-surface ${k === current ? "bg-cinnamon-soft font-semibold" : ""}`}
+                      >
+                        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-teal-soft text-xs font-bold text-teal">
+                          {k + 1}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate" dir="auto">
+                          {f.name}
+                        </span>
+                        {k === current && (
+                          <span className="text-xs text-cinnamon-ink">{t("now")}</span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+                {access === "all" && scene.frames.length < MAX_FRAMES && (
+                  <button
+                    type="button"
+                    onClick={addFrame}
+                    className="mt-1 flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-sm font-semibold text-teal hover:bg-teal-soft"
+                  >
+                    <Plus aria-hidden size={18} />
+                    {t("addFrame")}
+                  </button>
+                )}
+              </div>
+            )}
+            {menu === "paper" && (
+              // A popover under the bar; a sheet from the bottom on phones.
+              <div className="absolute start-2 top-full mt-2 w-[30rem] max-w-[calc(100%-1rem)] rounded-[18px] border border-hairline bg-white p-4 shadow-[0_16px_40px_rgba(27,37,64,.2)] max-md:fixed max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-auto max-md:max-w-none max-md:rounded-b-none max-md:pb-6">
+                <h2 className="mb-3 font-sans text-base font-bold tracking-normal text-navy normal-case">
+                  {t("paper.title")}
+                </h2>
+                <div className="flex gap-3 overflow-x-auto p-1">
+                  {PATTERNS.map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      aria-pressed={paper.kind === kind}
+                      onClick={() => setPaper({ ...paper, kind })}
+                      className={`flex shrink-0 flex-col items-center gap-1.5 text-xs text-navy ${paper.kind === kind ? "font-semibold" : ""}`}
+                    >
+                      <span
+                        className={`h-24 w-[4.5rem] rounded-[10px] max-md:h-[4.75rem] max-md:w-[3.75rem] ${paper.kind === kind ? "ring-3 ring-teal" : "ring-1 ring-hairline"}`}
+                        style={paperStyle({ ...paper, kind }, 0.6)}
+                      />
+                      {t(`paper.kinds.${kind}`)}
+                    </button>
+                  ))}
+                </div>
+                <h3 className="mt-4 mb-2 text-sm font-semibold text-navy-muted">
+                  {t("paper.color")}
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {PAPER_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-pressed={paper.color === c}
+                      onClick={() => setPaper({ ...paper, color: c })}
+                      className={`flex min-h-11 items-center gap-2 rounded-[12px] border ps-1.5 pe-3 text-sm text-navy ${paper.color === c ? "border-teal bg-teal-soft font-semibold" : "border-hairline hover:bg-surface"}`}
+                    >
+                      <span
+                        className="size-6 rounded-full shadow-[inset_0_0_0_1px_rgba(27,37,64,.25)]"
+                        style={{ background: PAPER_FILL[c] }}
+                      />
+                      {t(`paper.colors.${c}`)}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-4 border-t border-hairline pt-3 text-xs text-navy-muted">
+                  {t("paper.hint")}
+                </p>
+              </div>
+            )}
+            {menu === "export" && (
+              <div className="absolute end-2 top-full mt-2 w-60 rounded-[14px] border border-hairline bg-white p-1.5 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
+                {(
+                  [
+                    ["png", ImageDown, t("exportPng")],
+                    ["pdf", FileDown, t("exportPdf")],
+                  ] as const
+                ).map(([kind, Icon, label]) => (
                   <button
                     key={kind}
                     type="button"
-                    aria-pressed={paper.kind === kind}
-                    onClick={() => setPaper({ ...paper, kind })}
-                    className={`flex shrink-0 flex-col items-center gap-1.5 text-xs text-navy ${paper.kind === kind ? "font-semibold" : ""}`}
+                    onClick={() => void download(kind)}
+                    className="flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-start text-sm text-navy hover:bg-surface"
                   >
-                    <span
-                      className={`h-24 w-[4.5rem] rounded-[10px] max-md:h-[4.75rem] max-md:w-[3.75rem] ${paper.kind === kind ? "ring-3 ring-teal" : "ring-1 ring-hairline"}`}
-                      style={paperStyle({ ...paper, kind }, 0.6)}
-                    />
-                    {t(`paper.kinds.${kind}`)}
+                    <Icon aria-hidden size={18} />
+                    {label}
                   </button>
                 ))}
-              </div>
-              <h3 className="mt-4 mb-2 text-sm font-semibold text-navy-muted">
-                {t("paper.color")}
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {PAPER_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-pressed={paper.color === c}
-                    onClick={() => setPaper({ ...paper, color: c })}
-                    className={`flex min-h-11 items-center gap-2 rounded-[12px] border ps-1.5 pe-3 text-sm text-navy ${paper.color === c ? "border-teal bg-teal-soft font-semibold" : "border-hairline hover:bg-surface"}`}
-                  >
-                    <span
-                      className="size-6 rounded-full shadow-[inset_0_0_0_1px_rgba(27,37,64,.25)]"
-                      style={{ background: PAPER_FILL[c] }}
+                {onSavePlan && (
+                  <div className="mt-1 border-t border-hairline pt-1">
+                    <MenuRow
+                      icon={NotebookText}
+                      label={t("exportPlan")}
+                      onClick={() => {
+                        setMenu(null);
+                        onSavePlan();
+                      }}
                     />
-                    {t(`paper.colors.${c}`)}
-                  </button>
-                ))}
+                  </div>
+                )}
               </div>
-              <p className="mt-4 border-t border-hairline pt-3 text-xs text-navy-muted">
-                {t("paper.hint")}
-              </p>
-            </div>
-          )}
-          {menu === "export" && (
-            <div className="absolute end-2 top-full mt-2 w-60 rounded-[14px] border border-hairline bg-white p-1.5 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
-              {(
-                [
-                  ["png", ImageDown, t("exportPng")],
-                  ["pdf", FileDown, t("exportPdf")],
-                ] as const
-              ).map(([kind, Icon, label]) => (
-                <button
-                  key={kind}
-                  type="button"
-                  onClick={() => void download(kind)}
-                  className="flex min-h-touch w-full items-center gap-2 rounded-lg px-2 text-start text-sm text-navy hover:bg-surface"
-                >
-                  <Icon aria-hidden size={18} />
-                  {label}
-                </button>
-              ))}
-              {onSavePlan && (
-                <div className="mt-1 border-t border-hairline pt-1">
-                  <MenuRow
-                    icon={NotebookText}
-                    label={t("exportPlan")}
-                    onClick={() => {
-                      setMenu(null);
-                      onSavePlan();
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-          )}
+            )}
+          </MenuLayer>
         </div>,
       )}
 
       {/* Zoom floats at the board's bottom corner, off the crowded bar; a phone pinches instead. */}
       <div
         data-ui
-        className="absolute bottom-3 z-10 ltr:start-3 rtl:end-3 flex items-center gap-0.5 rounded-full border border-white/70 bg-white/55 p-0.5 shadow-[0_10px_30px_rgba(27,37,64,.18),inset_0_1px_0_rgba(255,255,255,.9)] backdrop-blur-xl backdrop-saturate-150 max-md:hidden [&_button:hover]:bg-navy/10 [&_button]:min-h-9 [&_button]:min-w-9 [&_button]:rounded-full [&_button]:text-navy"
+        className={`absolute bottom-3 z-10 ltr:start-3 rtl:end-3 flex items-center gap-0.5 p-0.5 max-md:hidden [@media(max-height:500px)]:hidden ${GLASS_BAR}`}
       >
         <ToolButton
           icon={Minus}
@@ -2275,6 +2315,40 @@ export function Board({
         />
       </div>
 
+      {/* The pages: step with the arrows, open the list from the counter (the teacher's board). */}
+      {pageMenu && (
+        <div
+          data-ui
+          className={`absolute bottom-3 start-1/2 z-10 flex -translate-x-1/2 items-center gap-0.5 p-0.5 rtl:translate-x-1/2 rtl:[&_svg]:-scale-x-100 ${GLASS_BAR}`}
+        >
+          {menu === "pages" && pageMenu && (
+            <div className="absolute bottom-full start-1/2 mb-2 max-h-[60vh] w-72 max-w-[calc(100vw-1rem)] -translate-x-1/2 rtl:translate-x-1/2 overflow-y-auto rounded-[14px] border border-hairline bg-white p-2 text-navy shadow-[0_12px_32px_rgba(27,37,64,.18)]">
+              {pageMenu.list}
+            </div>
+          )}
+          <ToolButton
+            icon={ChevronLeft}
+            label={t("pagePrev")}
+            disabled={pageMenu.index === 0}
+            onClick={() => pageMenu.step(-1)}
+          />
+          <ToolButton
+            icon={Files}
+            label={pageMenu.label}
+            pressed={menu === "pages"}
+            expanded={menu === "pages"}
+            onClick={() => setMenu(menu === "pages" ? null : "pages")}
+            wide
+          />
+          <ToolButton
+            icon={ChevronRight}
+            label={t("pageNext")}
+            disabled={pageMenu.index === pageMenu.count - 1}
+            onClick={() => pageMenu.step(1)}
+          />
+        </div>
+      )}
+
       {/* The page's own controls (live class switches, the page's name) float under the bar. */}
       {children && (
         <div
@@ -2289,7 +2363,7 @@ export function Board({
       {access === "all" && frameSel !== null && frames[frameSel] && renaming === null && (
         <div
           data-ui
-          className="absolute z-10 flex items-center gap-1 rounded-[14px] bg-navy p-1 text-sm text-white shadow-[0_8px_24px_rgba(27,37,64,.3)]"
+          className={`absolute z-10 flex items-center gap-0.5 p-0.5 text-sm ${GLASS_BAR}`}
           style={{
             left: frames[frameSel].x * z + cam.x,
             top: Math.max(barH + 8, (frames[frameSel].y - 76) * z + cam.y - 56),
@@ -2389,7 +2463,7 @@ export function Board({
         <div
           ref={setSelBar}
           data-ui
-          className="absolute z-10 flex -translate-x-1/2 items-center gap-1 rounded-[14px] bg-navy p-1 text-sm whitespace-nowrap text-white shadow-[0_8px_24px_rgba(27,37,64,.3)]"
+          className={`absolute z-10 flex -translate-x-1/2 items-center gap-0.5 p-0.5 text-sm whitespace-nowrap ${GLASS_BAR}`}
           style={{
             // Over the picked things, but whole on the board even at its edge.
             left: Math.min(

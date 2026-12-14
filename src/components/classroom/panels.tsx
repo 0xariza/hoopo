@@ -11,6 +11,8 @@ import {
   Ellipsis,
   Mic,
   MicOff,
+  PencilLine,
+  PencilOff,
   ScreenShare,
   ScreenShareOff,
   SendHorizontal,
@@ -33,6 +35,7 @@ import {
   muteAllAction,
   removeAction,
   setShareAction,
+  setWriteAction,
   setTurnAction,
   type ModerationResult,
 } from "@/server/live/actions";
@@ -278,7 +281,7 @@ export function PeoplePanel({
   teacher,
   narrow,
   locale,
-  switches,
+  boardOpen,
   tabs,
   onClose,
 }: {
@@ -288,8 +291,8 @@ export function PeoplePanel({
   narrow: boolean;
   locale: Locale;
   tabs?: ReactNode;
-  /** The teacher's class board switches (follow me, learners can write), at the top. */
-  switches?: ReactNode;
+  /** The class board is open: each learner's menu then says whether they may write on it. */
+  boardOpen?: boolean;
   onClose: () => void;
 }) {
   const t = useTranslations("Classroom");
@@ -332,11 +335,6 @@ export function PeoplePanel({
         ) : null
       }
     >
-      {switches && (
-        <div className="flex flex-col items-start gap-2 border-b border-room-line p-3">
-          {switches}
-        </div>
-      )}
       {error && (
         <p
           role="alert"
@@ -359,6 +357,7 @@ export function PeoplePanel({
                   teacher={teacher}
                   sessionId={sessionId}
                   highlight
+                  boardOpen={boardOpen}
                   onRun={run}
                   onRemove={setRemoving}
                 />
@@ -376,6 +375,7 @@ export function PeoplePanel({
               p={p}
               teacher={teacher}
               sessionId={sessionId}
+              boardOpen={boardOpen}
               onRun={run}
               onRemove={setRemoving}
             />
@@ -405,6 +405,7 @@ function Person({
   teacher,
   sessionId,
   highlight = false,
+  boardOpen = false,
   onRun,
   onRemove,
 }: {
@@ -412,6 +413,7 @@ function Person({
   teacher: boolean;
   sessionId: string;
   highlight?: boolean;
+  boardOpen?: boolean;
   onRun: (action: Promise<ModerationResult>) => void;
   onRemove: (p: Participant) => void;
 }) {
@@ -424,6 +426,7 @@ function Person({
   const turn = attributes?.turn === "1";
   const hand = attributes?.hand === "1";
   const share = attributes?.share === "1";
+  const write = attributes?.write === "1";
   const { quality } = useConnectionQualityIndicator({ participant: p });
   const weak =
     !p.isLocal && (quality === ConnectionQuality.Poor || quality === ConnectionQuality.Lost);
@@ -531,6 +534,19 @@ function Person({
             )}
             {share ? t("people.takeShare") : t("people.allowShare")}
           </button>
+          {boardOpen && (
+            <button
+              type="button"
+              className={item}
+              onClick={() => {
+                onRun(setWriteAction(sessionId, p.identity, !write));
+                setMenu(false);
+              }}
+            >
+              {write ? <PencilOff aria-hidden size={18} /> : <PencilLine aria-hidden size={18} />}
+              {write ? t("people.takeWrite") : t("people.allowWrite")}
+            </button>
+          )}
           {micOn && (
             <button
               type="button"

@@ -1,20 +1,36 @@
 "use client";
 
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useRef, useState, type ReactNode } from "react";
+import { GLASS_BAR } from "@/components/board/board";
 
 type Corner = "tl" | "tr" | "bl" | "br";
 type Face = { id: string; corner: Corner; node: ReactNode };
 
-const W = 90;
-const H = 120;
 const GAP = 8;
 
 /**
  * Small faces over the board that a finger can drag; on release each snaps to the nearest corner
  * of the board. Two faces in one corner sit side by side. Corners are physical (left/right), so
- * they mean the same in both text directions.
+ * they mean the same in both text directions. Only the first `max` show; a round button under
+ * them opens the rest and closes them again.
  */
-export function FloatingFaces({ faces }: { faces: Face[] }) {
+export function FloatingFaces({
+  faces: all,
+  max = 4,
+  w: W = 90,
+  h: H = 120,
+}: {
+  faces: Face[];
+  max?: number;
+  w?: number;
+  h?: number;
+}) {
+  const t = useTranslations("Classroom.stage");
+  const [more, setMore] = useState(false);
+  const faces = more ? all : all.slice(0, max);
+  const rest = `+${all.length - max}`;
   const box = useRef<HTMLDivElement>(null);
   const [corners, setCorners] = useState<Record<string, Corner>>({});
   const [moving, setMoving] = useState<{ id: string; dx: number; dy: number } | null>(null);
@@ -75,6 +91,23 @@ export function FloatingFaces({ faces }: { faces: Face[] }) {
           </div>
         );
       })}
+      {all.length > max && (
+        <div
+          style={{ right: GAP }}
+          className={`pointer-events-auto absolute top-1/2 flex -translate-y-1/2 items-center gap-0.5 p-0.5 text-sm font-semibold ${GLASS_BAR}`}
+        >
+          <button
+            type="button"
+            aria-expanded={more}
+            aria-label={more ? t("lessFaces") : t("moreFaces", { count: all.length - max })}
+            onClick={() => setMore(!more)}
+            className="flex items-center justify-center gap-1 px-2"
+          >
+            {!more && <span aria-hidden="true">{rest}</span>}
+            {more ? <ChevronUp aria-hidden size={18} /> : <ChevronDown aria-hidden size={18} />}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

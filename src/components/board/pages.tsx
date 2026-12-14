@@ -342,7 +342,17 @@ export function PagedBoard({
         {...board}
         scene={current}
         allPages={doc.pages}
-        pageMenu={asMenu ? { label: `${k + 1} · ${name(current, k)}`, list } : undefined}
+        pageMenu={
+          asMenu
+            ? {
+                label: `${k + 1} / ${doc.pages.length}`,
+                list,
+                index: k,
+                count: doc.pages.length,
+                step: (by) => pick(doc.pages[k + by].id),
+              }
+            : undefined
+        }
         lead={
           asMenu ? (
             lead

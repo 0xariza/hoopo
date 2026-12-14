@@ -44,17 +44,14 @@ test("a learner's board tools unlock when Mona lets them write", async ({
   await enterRoom(sara, `/en/app/classroom/${sessionId}`);
 
   // 1. Mona shows the board: Sara's tools are there, greyed and locked.
-  await mona
-    .getByRole("group", { name: t.controls.view })
-    .getByRole("button", { name: t.controls.viewBoard })
-    .click();
+  await mona.getByRole("button", { name: t.controls.viewBoard }).click();
   const locked = sara.locator('[role="toolbar"][inert]');
   await expect(locked).toBeVisible({ timeout: 20_000 });
   await expect(locked).toHaveAttribute("title", b.live.locked);
   await expect(locked.locator(`[aria-label="${b.tools.text}"]`)).toBeVisible();
 
   // 1b. Sara steps back to the class view: nothing of the board there, a dot says it is open.
-  const saraView = sara.getByRole("group", { name: t.controls.view });
+  const saraView = sara;
   await saraView.getByRole("button", { name: t.controls.viewClass }).click();
   await expect(sara.getByRole("toolbar", { name: b.toolbar })).toHaveCount(0);
   await saraView.getByRole("button", { name: t.controls.boardOpen }).click();
@@ -64,9 +61,14 @@ test("a learner's board tools unlock when Mona lets them write", async ({
   await write(mona, "Mona's word", [0.5, 0.5]);
   await expect(note(sara, "Mona's word")).toBeVisible({ timeout: 20_000 });
 
-  // 3. Mona lets learners write (in People, on the board's bar): Sara's tools unlock.
-  await mona.getByRole("button", { name: t.controls.people, exact: true }).click();
-  await mona.getByRole("switch", { name: b.live.canWrite }).click();
+  // 3. Mona lets Sara write (People is in the ⋮ menu; Sara's own options menu has it): her tools unlock.
+  await mona.getByRole("button", { name: t.controls.more, exact: true }).click();
+  await mona.getByRole("button", { name: new RegExp(`^${t.controls.people}`) }).click();
+  await mona
+    .getByRole("region", { name: new RegExp(`^${t.people.title}`) })
+    .getByRole("button", { name: /^Options for / })
+    .click();
+  await mona.getByRole("button", { name: t.people.allowWrite }).click();
   await expect(sara.getByText(b.live.youCanWrite)).toBeVisible({ timeout: 20_000 });
   await expect(locked).toHaveCount(0);
 

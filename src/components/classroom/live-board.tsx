@@ -3,14 +3,16 @@
 import {
   useDataChannel,
   useLocalParticipant,
+  useParticipantAttributes,
   useParticipants,
   useRoomContext,
 } from "@livekit/components-react";
-import { Eye, Files, PencilLine } from "lucide-react";
+import { Files, PencilLine } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Board } from "@/components/board/board";
+import { boardPdf } from "@/components/board/export";
 import { PagedBoard } from "@/components/board/pages";
 import { usePlanPicker, useSaveToPlan } from "@/components/plans/session-plans";
 import { boardUploader, useBoardSave } from "@/components/board/use-board";
@@ -59,8 +61,13 @@ export function useClassBoard(info: ClassroomInfo) {
   const teacher = participants.find((p) => p.identity === tid);
   const attrs = teacher?.attributes ?? {};
   const open = !!tid && attrs.board === "1";
-  const follow = attrs.follow === "1";
-  const write = attrs.write === "1";
+  // Whether Mona lets this learner write: she sets it on them, one by one, from the people panel.
+  const { attributes: mine } = useParticipantAttributes({ participant: localParticipant });
+  const write = !teacherSide && mine?.write === "1";
+  const mayWrite = useCallback(
+    (identity: string) => room.remoteParticipants.get(identity)?.attributes.write === "1",
+    [room],
+  );
   // The class timer's end (ms), on the teacher so a learner who joins late sees it too.
   const timer = Number(attrs.timer) || null;
 
@@ -72,9 +79,9 @@ export function useClassBoard(info: ClassroomInfo) {
   const [cue, setCue] = useState<Cue | null>(null);
   const { status, save, retry } = useBoardSave(info.sessionId);
   // The stream handler outlives renders: it reads the latest state from here.
-  const latest = useRef({ doc, pageId, open, write });
+  const latest = useRef({ doc, pageId, open });
   useEffect(() => {
-    latest.current = { doc, pageId, open, write };
+    latest.current = { doc, pageId, open };
   });
   // The number of the teacher's last change: sent with each change, and with the whole board.
   const seq = useRef(0);
@@ -152,7 +159,7 @@ export function useClassBoard(info: ClassroomInfo) {
     room.registerTextStreamHandler(TOPIC, async (reader, from) => {
       const msg = parseMessage(boardMessage, await reader.readAll());
       if (!msg) return;
-      const { doc: now, pageId: at, open: isOpen, write: canWrite } = latest.current;
+      const { doc: now, pageId: at, open: isOpen } = latest.current;
       if (!teacherSide) {
         if (from.identity !== tid) return;
         if (msg.t === "scene") {
@@ -178,7 +185,7 @@ export function useClassBoard(info: ClassroomInfo) {
       if (msg.t !== "add" && msg.t !== "del") return;
       // What learners write goes to the page they saw it on, if it is still there.
       const target = now.pages.find((p) => p.id === msg.page);
-      if (!target || !canWrite) return;
+      if (!target || !mayWrite(from.identity)) return;
       const items = learnerChange(target.items, msg, from.identity, authors.current);
       if (items)
         apply({
@@ -187,7 +194,7 @@ export function useClassBoard(info: ClassroomInfo) {
         });
     });
     return () => room.unregisterTextStreamHandler(TOPIC);
-  }, [room, tid, teacherSide, send, apply, pageScene]);
+  }, [room, tid, teacherSide, send, apply, pageScene, mayWrite]);
 
   // A learner asks for the board each time it opens.
   useEffect(() => {
@@ -202,7 +209,7 @@ export function useClassBoard(info: ClassroomInfo) {
   const laserOff = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const { send: sendLaserRaw } = useDataChannel(LASER_TOPIC, (msg) => {
     const who = msg.from?.identity;
-    if (!who || (who !== tid && !latest.current.write)) return;
+    if (!who || (who !== tid && !mayWrite(who))) return;
     const pts = parseMessage(laserTrail, decoder.decode(msg.payload));
     if (!pts) return;
     const drop = () =>
@@ -241,20 +248,17 @@ export function useClassBoard(info: ClassroomInfo) {
         .catch(() => {});
   }, []);
 
-  const shareView = useCallback(
-    (box: Box) => {
-      lastView.current = box;
-      if (latest.current.open && follow)
-        channels.current
-          .view(encoder.encode(JSON.stringify(box)), { reliable: false })
-          .catch(() => {});
-    },
-    [follow],
-  );
-  // Turning "follow" on brings everyone to where the teacher is now.
+  const shareView = useCallback((box: Box) => {
+    lastView.current = box;
+    if (latest.current.open)
+      channels.current
+        .view(encoder.encode(JSON.stringify(box)), { reliable: false })
+        .catch(() => {});
+  }, []);
+  // Opening the board brings everyone to where the teacher is now.
   useEffect(() => {
-    if (teacherSide && follow && lastView.current) shareView(lastView.current);
-  }, [teacherSide, follow, shareView]);
+    if (teacherSide && open && lastView.current) shareView(lastView.current);
+  }, [teacherSide, open, shareView]);
 
   // In class the teacher can add pages from a lesson plan; they join the end and open.
   const planPicker = usePlanPicker({
@@ -266,8 +270,6 @@ export function useClassBoard(info: ClassroomInfo) {
   // The class's board can be kept as a new lesson plan (from the download menu).
   const savePlan = useSaveToPlan(doc ?? emptyBoard(""), null);
 
-  const setAttr = (key: "board" | "follow" | "write", on: boolean) =>
-    localParticipant.setAttributes({ [key]: on ? "1" : "" }).catch(() => {});
   const setTimer = (end: number | null) =>
     localParticipant.setAttributes({ timer: end ? String(end) : "" }).catch(() => {});
   const toggle = () => {
@@ -279,21 +281,26 @@ export function useClassBoard(info: ClassroomInfo) {
         setPageId(first.pages[0].id);
         apply(first);
       } else pageScene(doc, latest.current.pageId);
-      // Following is on from the start, so everyone sees what the teacher shows; writing is off
-      // until the teacher turns it on again.
-      localParticipant.setAttributes({ board: "1", follow: "1", write: "" }).catch(() => {});
-    } else localParticipant.setAttributes({ board: "", write: "" }).catch(() => {});
+      // Everyone follows what the teacher shows; who may write is set in the people panel.
+      localParticipant.setAttributes({ board: "1" }).catch(() => {});
+    } else localParticipant.setAttributes({ board: "" }).catch(() => {});
   };
 
-  const teacherName = teacher ? nameOf(teacher) : "";
-  // The teacher's class switches: in the people panel, beside the people they are about.
-  const switches = teacherSide && open && (
-    <>
-      <Switch label={t("live.follow")} on={follow} onClick={() => setAttr("follow", !follow)} />
-      <Switch label={t("live.canWrite")} on={write} onClick={() => setAttr("write", !write)} />
-    </>
-  );
+  // A learner takes the page the teacher shows home as a PDF, from the room's ⋮ menu.
+  const downloadPdf = () =>
+    page &&
+    boardPdf([page])
+      .then((file) => {
+        if (!file) return;
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(file);
+        a.download = "board.pdf";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+      })
+      .catch(() => {});
 
+  const teacherName = teacher ? nameOf(teacher) : "";
   /**
    * The board. `bar` puts its top bar in the room's own (`to`), with the room's controls at its
    * start (`lead`: the connection) and end (`trail`).
@@ -354,14 +361,14 @@ export function useClassBoard(info: ClassroomInfo) {
           onRemove={(id) => {
             if (tid) send({ t: "del", page: page.id, id }, [tid]);
           }}
-          follow={follow ? view : null}
+          follow={view}
           onLaser={write ? sendLaser : undefined}
+          noExport
           laser={laser}
           timer={timer}
           cue={cue}
           trail={bar?.trail}
           barTo={bar?.to}
-          lockNote={write ? undefined : t("live.lockedWhy", { name: teacherName })}
           lead={
             <>
               {bar?.lead}
@@ -373,13 +380,13 @@ export function useClassBoard(info: ClassroomInfo) {
                 <Files aria-hidden size={18} className="shrink-0" />
                 <span className="truncate">{page.name}</span>
               </p>
-              {(follow || write) && (
+              {write && (
                 <p
-                  title={write ? t("live.youCanWrite") : t("live.following", { name: teacherName })}
+                  title={t("live.youCanWrite")}
                   className="flex min-h-8 items-center gap-1.5 rounded-pill bg-teal-soft px-3 text-sm font-semibold whitespace-nowrap text-teal @max-[40rem]:hidden"
                 >
-                  {write ? <PencilLine aria-hidden size={14} /> : <Eye aria-hidden size={14} />}
-                  {write ? t("live.youCanWrite") : t("live.with", { name: teacherName })}
+                  <PencilLine aria-hidden size={14} />
+                  {t("live.youCanWrite")}
                 </p>
               )}
             </>
@@ -408,7 +415,7 @@ export function useClassBoard(info: ClassroomInfo) {
     return null;
   };
 
-  return { available: !!tid, open, follow, write, toggle, render, switches, teacherName };
+  return { available: !!tid, open, toggle, render, teacherName, downloadPdf };
 }
 
 export type BarSlots = {
@@ -417,23 +424,3 @@ export type BarSlots = {
   lead?: ReactNode;
   trail?: ReactNode;
 };
-
-function Switch({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      onClick={onClick}
-      className="flex min-h-11 items-center gap-2 rounded-[12px] border bg-white px-3 text-sm font-semibold text-navy border-control/45 shadow-[0_1px_3px_rgba(27,37,64,.10),0_8px_24px_rgba(27,37,64,.16)]"
-    >
-      <span
-        aria-hidden="true"
-        className={`flex h-6 w-10 rounded-pill p-0.5 transition-colors ${on ? "justify-end bg-teal" : "justify-start bg-control"}`}
-      >
-        <span className="size-5 rounded-full bg-white" />
-      </span>
-      {label}
-    </button>
-  );
-}

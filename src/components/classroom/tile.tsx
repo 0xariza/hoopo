@@ -85,9 +85,9 @@ export function Tile({
   const small = size !== "large";
   const [box, boxSize] = useBoxSize<HTMLElement>();
   const [video, setVideo] = useState<{ width: number; height: number } | null>(null);
-  // A screen is never cropped, nor is anyone's camera: a tile fills only when the shapes match, so
-  // a phone held upright shows whole (with dark sides), not zoomed in.
-  const fit = isShare ? "contain" : fill ? "cover" : videoFit(boxSize, video);
+  // A screen is never cropped. A small tile (a face in a strip or floating) is always filled; a
+  // big one fills only when the shapes match, so a phone held upright shows whole there.
+  const fit = isShare ? "contain" : fill || small ? "cover" : videoFit(boxSize, video);
 
   return (
     <figure

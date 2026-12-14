@@ -173,6 +173,17 @@ export async function setTurnAction(id: string, who: string, on: boolean) {
   });
 }
 
+/** Lets one learner write on the class board, or takes it back (the `write` attribute tells the room). */
+export async function setWriteAction(id: string, who: string, on: boolean) {
+  const target = identity.safeParse(who);
+  if (!target.success) return { ok: false, error: "failed" } as const;
+  return moderate(id, async (session) => {
+    const learners = (await roomParticipants(session)).filter((p) => p.role !== "teacher");
+    if (!learners.some((p) => p.identity === target.data)) return;
+    await setAttributes(session, target.data, { write: on ? "1" : "" });
+  });
+}
+
 /**
  * Lets a learner share their screen, or takes it back. Only one learner may at a time: allowing
  * one takes it back from the other (and stops their share).
