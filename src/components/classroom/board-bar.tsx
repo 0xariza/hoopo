@@ -2,7 +2,7 @@
 
 import { useTrackToggle } from "@livekit/components-react";
 import { Track } from "livekit-client";
-import { ChevronDown, Mic, MicOff, Video, VideoOff, type LucideIcon } from "lucide-react";
+import { ChevronDown, Mic, MicOff, PhoneOff, Video, VideoOff, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -105,24 +105,16 @@ export function BarButton({
 }
 
 /** Leave: red, with its word, always last in the corner. */
-export function LeaveButton({
-  text,
-  label,
-  onClick,
-}: {
-  text: string;
-  label: string;
-  onClick: () => void;
-}) {
+export function LeaveButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={`${base} ms-1 bg-room-leave px-3.5 text-sm font-bold whitespace-nowrap text-white`}
+      className={`${base} ms-1 min-w-12 bg-room-leave text-white md:min-w-10`}
     >
-      {text}
+      <PhoneOff aria-hidden size={20} />
     </button>
   );
 }

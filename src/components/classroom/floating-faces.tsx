@@ -6,7 +6,13 @@ import { useRef, useState, type ReactNode } from "react";
 import { GLASS_BAR } from "@/components/board/board";
 
 type Corner = "tl" | "tr" | "bl" | "br";
-type Face = { id: string; corner: Corner; node: ReactNode };
+type Face = {
+  id: string;
+  corner: Corner;
+  node: ReactNode;
+  /** The picture's width over its height; with `column` the face takes this shape (within limits). */
+  aspect?: number;
+};
 
 const GAP = 8;
 
@@ -21,11 +27,14 @@ export function FloatingFaces({
   max = 4,
   w: W = 90,
   h: H = 120,
+  column = false,
 }: {
   faces: Face[];
   max?: number;
   w?: number;
   h?: number;
+  /** Faces in one corner stack one under another instead of side by side. */
+  column?: boolean;
 }) {
   const t = useTranslations("Classroom.stage");
   const [more, setMore] = useState(false);
@@ -45,7 +54,10 @@ export function FloatingFaces({
         const slot = faces.filter(
           (o) => at(o) === corner && faces.indexOf(o) < faces.indexOf(f),
         ).length;
-        const inset = GAP + slot * (W + GAP);
+        // A column of faces follows each picture's shape, so an upright phone is not cropped to a
+        // wide frame; side by side they all share one size.
+        const w = column ? Math.round(H * Math.min(1.6, Math.max(0.75, f.aspect ?? 4 / 3))) : W;
+        const along = GAP + slot * ((column ? H : W) + GAP);
         const drag = moving?.id === f.id ? moving : null;
         return (
           <div
@@ -79,10 +91,10 @@ export function FloatingFaces({
             onPointerCancel={() => setMoving(null)}
             className={`pointer-events-auto absolute touch-none shadow-lg ${drag ? "" : "transition-all duration-200"}`}
             style={{
-              width: W,
+              width: w,
               height: H,
-              [corner[0] === "t" ? "top" : "bottom"]: GAP,
-              [corner[1] === "l" ? "left" : "right"]: inset,
+              [corner[0] === "t" ? "top" : "bottom"]: column ? along : GAP,
+              [corner[1] === "l" ? "left" : "right"]: column ? GAP : along,
               transform: drag ? `translate(${drag.dx}px, ${drag.dy}px)` : undefined,
               zIndex: drag ? 1 : undefined,
             }}

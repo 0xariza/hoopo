@@ -352,7 +352,8 @@ export function Room({
   const speaker = others.find((tr) => tr.participant.identity === speakerId);
   // A shared screen takes the board's place; the teacher may go back to the board meanwhile.
   const shareShown = share && !(board.open && hiddenShare === keyOf(share)) ? share : undefined;
-  const boardShown = board.open && !pinnedTrack && !shareShown && !presenting && view === "board";
+  const boardShown =
+    board.open && !pinnedTrack && !shareShown && !presenting && (view === "board" || !teacher);
   const gridView = !narrow && view === "grid" && !pinnedTrack && !shareShown && !presenting;
   // While you present a whole screen or tab, the big spot holds the "presenting" card instead.
   // A phone without the board or a screen is Meet's grid: everyone else fills it, you float on top.
@@ -506,13 +507,7 @@ export function Room({
       {shareChip}
     </>
   );
-  const leave = (
-    <LeaveButton
-      text={t("controls.leaveLabel")}
-      label={t("controls.leave")}
-      onClick={() => setLeaving(true)}
-    />
-  );
+  const leave = <LeaveButton label={t("controls.leave")} onClick={() => setLeaving(true)} />;
   const handButton = (
     <BarButton
       icon={Hand}
@@ -576,7 +571,7 @@ export function Room({
   };
   // One button: its icon is filled orange while you are in the normal class view (the board is
   // off for you), plain on the board.
-  const viewSwitch = (board.open || (teacher && board.available)) && (
+  const viewSwitch = teacher && board.available && (
     <BarButton
       icon={Presentation}
       tone="fill"
@@ -615,7 +610,6 @@ export function Room({
     teacher
       ? { icon: SmilePlus, label: t("controls.reactLabel"), onClick: () => setReacting(!reacting) }
       : null,
-    // Layout has its own button in the bar, except on a tablet and a phone.
     teacher && onBoard
       ? { icon: Presentation, label: tb("live.close"), onClick: board.toggle }
       : null,
@@ -1042,7 +1036,15 @@ export function Room({
                 boardShown
                   ? {
                       to: barHost,
-                      lead,
+                      // The network first, then the class's name; Leave alone at the end.
+                      lead: (
+                        <>
+                          {lead}
+                          <p className="min-w-0 max-w-40 truncate px-1 text-sm font-semibold">
+                            {info.title}
+                          </p>
+                        </>
+                      ),
                       trail: (
                         <>
                           {viewSwitch}
@@ -1177,11 +1179,14 @@ export function Room({
           {/* With the board up the faces float over it, so it keeps the whole width. */}
           {boardShown && !gridView && (
             <FloatingFaces
-              w={168}
-              h={126}
+              h={130}
+              column
               faces={faces.map((tr, i) => ({
                 id: keyOf(tr),
                 corner: (["tr", "tr", "br", "br"] as const)[i] ?? "bl",
+                aspect: tr.publication?.dimensions
+                  ? tr.publication.dimensions.width / tr.publication.dimensions.height
+                  : undefined,
                 node: tile(tr, "pip", true),
               }))}
             />

@@ -356,6 +356,7 @@ export function Board({
   // The top bar's height: what floats on the board (the selection's toolbar, notices) stays below it.
   const [setBar, bar] = useBoxSize<HTMLDivElement>();
   const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
+  const [dlEl, setDlEl] = useState<HTMLElement | null>(null);
   const [setSelBar, selBar] = useBoxSize<HTMLDivElement>();
   const [setTextBarBox, textBarBox] = useBoxSize<HTMLDivElement>();
   // A bar that lives elsewhere takes no room on the board.
@@ -1962,13 +1963,15 @@ export function Board({
 
             <div className="ms-auto flex items-center gap-1 text-sm">
               {!noExport && (
-                <ToolButton
-                  icon={Download}
-                  label={t("export")}
-                  pressed={menu === "export"}
-                  expanded={menu === "export"}
-                  onClick={() => setMenu(menu === "export" ? null : "export")}
-                />
+                <span ref={setDlEl} className="inline-flex">
+                  <ToolButton
+                    icon={Download}
+                    label={t("export")}
+                    pressed={menu === "export"}
+                    expanded={menu === "export"}
+                    onClick={() => setMenu(menu === "export" ? null : "export")}
+                  />
+                </span>
               )}
               {trail}
             </div>
@@ -2255,8 +2258,11 @@ export function Board({
                 </p>
               </div>
             )}
+          </MenuLayer>
+          {/* The download menu opens right under its own button. */}
+          <MenuLayer at={dlEl}>
             {menu === "export" && (
-              <div className="absolute end-2 top-full mt-2 w-60 rounded-[14px] border border-hairline bg-white p-1.5 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
+              <div className="absolute start-1/2 top-full mt-3 w-60 -translate-x-1/2 rtl:translate-x-1/2 rounded-[14px] border border-hairline bg-white p-1.5 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
                 {(
                   [
                     ["png", ImageDown, t("exportPng")],
