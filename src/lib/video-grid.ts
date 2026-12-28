@@ -18,6 +18,13 @@ export function gridTileSize({ width, height }: Size, count: number, gap: number
   return best;
 }
 
+/** How tall each of `count` faces in one column is: `max`, or less so that all fit in `height`. */
+export function columnFaceHeight(height: number, count: number, max: number, gap: number): number {
+  // Zero until the box is measured.
+  if (!height) return max;
+  return Math.max(0, Math.min(max, Math.floor((height - gap) / count - gap)));
+}
+
 /**
  * Fill the tile only when the shapes nearly match (at most ~20% of the picture is cut);
  * otherwise show the whole picture with bars, so a 4:3 webcam or an upright phone isn't zoomed in.

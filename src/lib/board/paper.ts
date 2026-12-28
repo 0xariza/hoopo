@@ -19,8 +19,8 @@ const STEP = { blank: 0, dotted: 24, squared: 48, narrow: 56, wide: 80 } as cons
 const MIN_SCREEN_STEP = (p: Paper) => (p.kind === "dotted" ? 5 : 10);
 
 export const isDark = (p: Paper) => p.color === "black";
-const lineColor = (p: Paper) => (isDark(p) ? "rgba(255,255,255,.2)" : "rgba(27,37,64,.17)");
-const dotColor = (p: Paper) => (isDark(p) ? "rgba(255,255,255,.3)" : "rgba(27,37,64,.3)");
+const markColor = (p: Paper) => (isDark(p) ? "#ffffff" : INKS[0]);
+const markAlpha = (p: Paper) => (p.kind === "dotted" ? 0.3 : isDark(p) ? 0.2 : 0.17);
 
 /** The colour ink shows in: navy would vanish on black paper, so it shows white there. */
 export const shownInk = (color: string, p: Paper) =>
@@ -31,11 +31,13 @@ export function paperStyle(p: Paper, z: number, x = 0, y = 0) {
   const step = STEP[p.kind] * z;
   const style: Record<string, string> = { backgroundColor: PAPER_FILL[p.color] };
   if (!step || step < MIN_SCREEN_STEP(p)) return style;
-  const line = lineColor(p);
+  const line = `${markColor(p)}${Math.round(markAlpha(p) * 255)
+    .toString(16)
+    .padStart(2, "0")}`;
   const r = Math.max(0.8, 1.2 * Math.min(z, 1.5));
   style.backgroundImage =
     p.kind === "dotted"
-      ? `radial-gradient(${dotColor(p)} ${r}px, transparent ${r + 0.4}px)`
+      ? `radial-gradient(${line} ${r}px, transparent ${r + 0.4}px)`
       : p.kind === "squared"
         ? `linear-gradient(${line} 1px, transparent 1px), linear-gradient(90deg, ${line} 1px, transparent 1px)`
         : `linear-gradient(transparent ${step - 1}px, ${line} ${step - 1}px)`;
@@ -45,39 +47,30 @@ export function paperStyle(p: Paper, z: number, x = 0, y = 0) {
   return style;
 }
 
-/** Draws the paper over the world box (x, y, w, h) of a canvas drawn at `scale` pixels a unit. */
-export function drawPaper(
-  ctx: CanvasRenderingContext2D,
+/**
+ * The paper's dots or lines over a world box, as one path to stroke; null when it has none, or
+ * when they would be a haze at `scale` pixels a unit. A row of dots is one dashed line.
+ */
+export function paperMarks(
   p: Paper,
   box: { x: number; y: number; w: number; h: number },
   scale: number,
 ) {
-  ctx.fillStyle = PAPER_FILL[p.color];
-  ctx.fillRect(box.x, box.y, box.w, box.h);
   const step = STEP[p.kind];
-  if (!step || step * scale < MIN_SCREEN_STEP(p)) return;
+  if (!step || step * scale < MIN_SCREEN_STEP(p)) return null;
+  const look = { color: markColor(p), alpha: markAlpha(p) };
   const x0 = Math.floor(box.x / step) * step,
     y0 = Math.floor(box.y / step) * step;
   const x1 = box.x + box.w,
     y1 = box.y + box.h;
+  let d = "";
   if (p.kind === "dotted") {
-    ctx.fillStyle = dotColor(p);
+    const dot = 2.4;
     // In the middle of each square, as on screen.
-    for (let y = y0 + step / 2; y <= y1; y += step)
-      for (let x = x0 + step / 2; x <= x1; x += step) ctx.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
-    return;
+    for (let y = y0 + step / 2; y <= y1; y += step) d += `M${x0 + (step - dot) / 2} ${y} H ${x1} `;
+    return { ...look, d, width: dot, dash: [dot, step - dot] };
   }
-  ctx.strokeStyle = lineColor(p);
-  ctx.lineWidth = 1 / scale;
-  ctx.beginPath();
-  for (let y = y0; y <= y1; y += step) {
-    ctx.moveTo(box.x, y);
-    ctx.lineTo(x1, y);
-  }
-  if (p.kind === "squared")
-    for (let x = x0; x <= x1; x += step) {
-      ctx.moveTo(x, box.y);
-      ctx.lineTo(x, y1);
-    }
-  ctx.stroke();
+  for (let y = y0; y <= y1; y += step) d += `M${box.x} ${y} H ${x1} `;
+  if (p.kind === "squared") for (let x = x0; x <= x1; x += step) d += `M${x} ${box.y} V ${y1} `;
+  return { ...look, d, width: 1 / scale };
 }

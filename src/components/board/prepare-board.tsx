@@ -14,7 +14,8 @@ import { Link } from "@/i18n/navigation";
 import { emptyBoard, type BoardDoc } from "@/lib/board/scene";
 import { savePlanAction } from "@/server/plans/actions";
 import { PagedBoard } from "./pages";
-import { boardUploader, useBoardSave } from "./use-board";
+import { SaveNotes } from "./save-notes";
+import { boardUploader, newestBoard, useBoardSave } from "./use-board";
 
 /** Whose board this is: a session's (with the plan it came from), or a lesson plan's. */
 export type PrepareTarget =
@@ -47,11 +48,22 @@ export function PrepareBoard({
   const tp = useTranslations("Plans");
   const session = target.kind === "session";
   // No board yet: a blank one, saved with the first change.
-  const [doc, setDoc] = useState(() => initial ?? emptyBoard(crypto.randomUUID()));
+  const [doc, setDoc] = useState(
+    () => newestBoard(target.id, initial) ?? emptyBoard(crypto.randomUUID()),
+  );
   const [page, setPage] = useState(doc.pages[0].id);
   const [plan, setPlan] = useState(session ? target.plan : null);
   const savePlan = useSaveToPlan(doc, session ? plan : null);
-  const { status, save, retry } = useBoardSave(target.id, session ? undefined : savePlanAction);
+  const saving = useBoardSave({
+    id: target.id,
+    initial,
+    action: session ? undefined : savePlanAction,
+    onRestore: (kept) => {
+      if (!kept.pages.some((p) => p.id === page)) setPage(kept.pages[0].id);
+      change(kept);
+    },
+  });
+  const { status, save, retry } = saving;
   const change = (next: BoardDoc) => {
     setDoc(next);
     save(next);
@@ -90,9 +102,11 @@ export function PrepareBoard({
               ? t("prepare.saved")
               : status === "error"
                 ? t("prepare.saveFailed")
-                : ""}
+                : status === "kept"
+                  ? t("prepare.kept")
+                  : ""}
         </p>
-        {status === "error" && (
+        {(status === "error" || status === "kept") && (
           <button
             type="button"
             onClick={retry}
@@ -131,7 +145,9 @@ export function PrepareBoard({
         onSavePlan={session ? savePlan.open : undefined}
         upload={boardUploader(target.id, session ? "session" : "plan")}
         className="min-h-0 flex-1"
-      />
+      >
+        <SaveNotes board={saving} />
+      </PagedBoard>
       {picker.element}
       {savePlan.element}
     </div>

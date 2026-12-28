@@ -2,19 +2,30 @@
 
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import type { Locale } from "@/i18n/routing";
 import { formatNumber } from "@/lib/format";
-import { canvasBlob, openPdf, renderPage } from "./pdf";
+import { openPdf, renderPage } from "./pdf";
+import { PDF_PAGE_WIDTH, pictureOf } from "./pictures";
 
-export type PageImage = { blob: Blob; name: string; w: number; h: number };
+/** A picked page: its shape, its small picture, and how to draw the big one. */
+export type PdfPick = {
+  name: string;
+  w: number;
+  h: number;
+  preview?: string;
+  make: () => Promise<Blob>;
+};
 
 /** Thumbnails for the first pages only: a whole book would take too long to draw. */
 const MAX_THUMBS = 300;
 
-/** Pick pages of a PDF; the browser draws each picked page as an image for the board. */
+/**
+ * Pick pages of a PDF; the browser draws each picked page as an image for the board. The PDF stays
+ * open for that after the dialog closes, until `release` is called.
+ */
 export function PdfDialog({
   file,
   onClose,
@@ -24,7 +35,7 @@ export function PdfDialog({
   file: File;
   onClose: () => void;
   onError: () => void;
-  onAdd: (pages: PageImage[]) => Promise<void>;
+  onAdd: (pages: PdfPick[], release: () => void) => void;
 }) {
   const t = useTranslations("Board.pdf");
   const locale = useLocale() as Locale;
@@ -33,13 +44,14 @@ export function PdfDialog({
   const [thumbs, setThumbs] = useState<string[]>([]);
   const [picked, setPicked] = useState<number[]>([]);
   const [adding, setAdding] = useState(false);
+  const task = useRef<PDFDocumentLoadingTask | null>(null);
+  const handedOver = useRef(false);
 
   useEffect(() => {
     let stop = false;
-    let task: PDFDocumentLoadingTask | null = null;
     openPdf(file)
       .then(async (opened) => {
-        task = opened;
+        task.current = opened;
         if (stop) return opened.destroy();
         const d = await opened.promise;
         if (stop) return;
@@ -57,7 +69,7 @@ export function PdfDialog({
       });
     return () => {
       stop = true;
-      task?.destroy();
+      if (!handedOver.current) task.current?.destroy();
     };
     // Opened once per file; the callbacks don't change what is drawn.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -70,18 +82,20 @@ export function PdfDialog({
     if (!doc || !sorted.length) return;
     setAdding(true);
     try {
-      const images = await Promise.all(
+      const picks = await Promise.all(
         sorted.map(async (n) => {
-          const canvas = await renderPage(doc, n, 1400);
+          const { width: w, height: h } = (await doc.getPage(n)).getViewport({ scale: 1 });
           return {
-            blob: await canvasBlob(canvas),
-            name: `${file.name.replace(/\.pdf$/i, "")} p${n}.jpg`,
-            w: canvas.width,
-            h: canvas.height,
+            name: `${file.name.replace(/\.pdf$/i, "")} p${n}`,
+            w,
+            h,
+            preview: thumbs[n - 1],
+            make: async () => pictureOf(await renderPage(doc, n, PDF_PAGE_WIDTH)),
           };
         }),
       );
-      await onAdd(images);
+      handedOver.current = true;
+      onAdd(picks, () => void task.current?.destroy());
     } catch {
       onError();
       onClose();

@@ -23,8 +23,3 @@ export async function renderPage(doc: PDFDocumentProxy, n: number, width: number
   await page.render({ canvas, viewport }).promise;
   return canvas;
 }
-
-export const canvasBlob = (canvas: HTMLCanvasElement) =>
-  new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("page image"))), "image/jpeg", 0.85),
-  );

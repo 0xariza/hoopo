@@ -58,6 +58,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -65,15 +66,17 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
+  type Ref,
 } from "react";
 import { createPortal } from "react-dom";
 import { useBoxSize } from "@/components/classroom/hooks";
 import { IconTip } from "@/components/ui/icon-tip";
 import {
+  baseBox,
   bbox,
   centerOf,
   clampZoom,
-  eraseAt,
+  eraseAlong,
   fitBox,
   freeSpot,
   inkNear,
@@ -83,8 +86,8 @@ import {
   moveBy,
   onFrame,
   pointAbout,
+  putUnder,
   splitStroke,
-  strokePath,
   transformAbout,
   union,
   visibleBox,
@@ -96,6 +99,7 @@ import {
   type Box,
   type Camera,
 } from "@/lib/board/geometry";
+import { framesWith, withGestures, type Gesture, type GestureFeed } from "@/lib/board/gesture";
 import { applyChange, changeOf, isEmpty, revertChange, type Change } from "@/lib/board/history";
 import {
   HIGHLIGHTER,
@@ -132,15 +136,30 @@ import {
   STICKY_CURSOR,
   penCursor,
 } from "./cursors";
+import { finishLine, SMOOTH_PX } from "@/lib/board/smooth";
 import { DEFAULT_PAPER, isDark, PAPER_FILL, paperStyle, shownInk } from "@/lib/board/paper";
 import { boardPdf, boardPicture } from "./export";
 import { InkOptions } from "./ink-options";
-import { Clips, FileItem, Ink, InkPath, Note, Pictures, ToolButton } from "./parts";
-import { PdfDialog } from "./pdf-dialog";
+import { GLASS, OptionRow, ROW_KEY, RowButton, RowGroup } from "./option-row";
+import { LiveInk, type LiveInkHandle } from "./live-ink";
+import { RemoteInk, useGestures } from "./live-view";
+import { Clips, FileItem, Ink, InkPath, Note, Pictures, ToolButton, TOP_BAR } from "./parts";
+import { PdfDialog, type PdfPick } from "./pdf-dialog";
+import { readyPicture } from "./pictures";
 import { TextBar } from "./text-bar";
 import { ClassTimer } from "./class-timer";
+import { UploadCard, type NewFile, type Upload } from "./uploads";
+import { MAX_FILE_BYTES } from "@/server/files/limits";
 import type { Cue } from "@/lib/board/live";
-import { DEFAULT_STICKY, DEFAULT_TEXT, styleOf } from "@/lib/board/text";
+import {
+  DEFAULT_STICKY,
+  DEFAULT_TEXT,
+  directionOf,
+  newTextWidth,
+  onBoard,
+  sideOf,
+  styleOf,
+} from "@/lib/board/text";
 
 type Tool =
   | "select"
@@ -157,6 +176,10 @@ type Tool =
   | "cover";
 /** all: the teacher; ink: a learner allowed to write (adds only); none: look only. */
 export type BoardAccess = "all" | "ink" | "none";
+export type BoardHandle = {
+  /** Puts an uploaded file on the board, under what was drawn since (`known`: before it). */
+  insert: (item: BoardItem, known: ReadonlySet<string>) => void;
+};
 
 type Drag =
   | { mode: "pan"; start: Point; cam0: Camera }
@@ -166,7 +189,8 @@ type Drag =
   | { mode: "ink"; item: Extract<BoardItem, { kind: "stroke" }> }
   | { mode: "laser" }
   | { mode: "lasso" }
-  | { mode: "erase"; before: BoardItem[] }
+  /** now: what is left so far; way: where the eraser went. */
+  | { mode: "erase"; before: BoardItem[]; now: BoardItem[]; way: Point[] }
   /** tap: a picked text box, opened for typing if the press ends where it began (at, on screen). */
   | {
       mode: "move";
@@ -192,11 +216,20 @@ type Drag =
       loop0: Point[] | null;
     };
 
+/** What a line looks like, without its points. */
+const look = ({ color, size, op }: { color: string; size: number; op: number }) => ({
+  color,
+  size,
+  op,
+});
 /** A new pen point closer than this (screen pixels) to the last adds nothing but weight. */
 const MIN_STEP = 0.75;
+/** How far ahead of the pen the line is drawn, in ms: about a frame. More overshoots at corners. */
+const AHEAD_MS = 10;
 /** The floating pills over the board (zoom, the picked things' actions): frosted glass, round. */
-export const GLASS_BAR =
-  "rounded-full border border-white/70 bg-white/55 text-navy shadow-[0_10px_30px_rgba(27,37,64,.18),inset_0_1px_0_rgba(255,255,255,.9)] backdrop-blur-xl backdrop-saturate-150 [&_button:hover]:bg-navy/10 [&_button.size-11]:w-9 [&_button]:h-9 [&_button]:min-h-9 [&_button]:min-w-9 [&_button]:rounded-full [&_button]:text-navy";
+export const GLASS_BAR = `rounded-full ${GLASS} [&_button:hover]:bg-navy/10 [&_button.size-11]:w-9 [&_button]:h-9 [&_button]:min-h-9 [&_button]:min-w-9 [&_button]:rounded-full [&_button]:text-navy`;
+/** The room one bar over a picked thing takes, with the gap to the next (pixels). */
+const BAR_ROOM = 56;
 const SHAPE_ICONS: Record<Shape, LucideIcon> = {
   line: Minus,
   arrow: MoveUpRight,
@@ -217,20 +250,49 @@ const KEYS: Record<string, Tool> = {
   e: "eraser",
   k: "laser",
   t: "text",
+  m: "highlighter",
 };
+const ZOOM_KEYS: Record<string, number> = {
+  Equal: 1.25,
+  NumpadAdd: 1.25,
+  Minus: 0.8,
+  NumpadSubtract: 0.8,
+};
+/** Next and back; Page Down and Page Up too, for a keyboard that has them. */
+const PAGE_KEYS: Record<string, -1 | 1> = { KeyN: 1, PageDown: 1, KeyB: -1, PageUp: -1 };
 const newId = () => crypto.randomUUID();
 /** How often the laser dot goes out to the class while it moves, and while it stands still. */
 const LASER_SEND_MS = 66;
 const LASER_KEEP_MS = 1000;
 const TIMER_MINUTES = [1, 2, 3, 5, 10];
+/** The left edge of a new text box, so that its text starts at the press (world x). */
+const textX = (at: number, w: number, side: "left" | "center" | "right", inset: number) =>
+  ({ left: at - inset, center: at - w / 2, right: at - w + inset })[side];
 const isCover = (i: BoardItem | undefined) => i?.kind === "shape" && !!i.cover;
 const isInk = (t: Tool) => t === "pen" || (SHAPES as readonly string[]).includes(t);
 
+/** The options row a tool has under the bar, if any. */
+const rowOf = (t: Tool) =>
+  t === "eraser" || t === "text"
+    ? t
+    : isInk(t) || t === "highlighter" || t === "cover"
+      ? "ink"
+      : null;
+
 /**
  * Holds the bar's open menus in <body>, as a zero-height strip under the bar (so each menu keeps
- * its "top-full" place), above everything else on the page.
+ * its "top-full" place), above everything else on the page. `low`: a row that stays open while
+ * the teacher writes goes under the bar's hover labels, but still over the faces.
  */
-function MenuLayer({ at, children }: { at: HTMLElement | null; children: ReactNode }) {
+function MenuLayer({
+  at,
+  low,
+  children,
+}: {
+  at: HTMLElement | null;
+  low?: boolean;
+  children: ReactNode;
+}) {
   const [rect, setRect] = useState<DOMRect | null>(null);
   useLayoutEffect(() => {
     if (!at) return;
@@ -250,7 +312,7 @@ function MenuLayer({ at, children }: { at: HTMLElement | null; children: ReactNo
   return createPortal(
     <div
       data-ui
-      className="fixed z-[60]"
+      className={`fixed ${low ? "z-15" : "z-[60]"}`}
       style={{ left: rect.left, top: rect.bottom, width: rect.width, height: 0 }}
     >
       {children}
@@ -259,20 +321,36 @@ function MenuLayer({ at, children }: { at: HTMLElement | null; children: ReactNo
   );
 }
 
+/** What a board hands to the next one in its place. */
+export type Kept = Map<string, unknown>;
+
+/** State that the next board starts with; `instead`: start with this whatever was kept. */
+function useKept<T>(kept: Kept | undefined, key: string, first: T, instead?: T) {
+  const [value, setValue] = useState<T>(
+    () => instead ?? (kept?.has(key) ? (kept.get(key) as T) : first),
+  );
+  useEffect(() => void kept?.set(key, value), [kept, key, value]);
+  return [value, setValue] as const;
+}
+
 /**
  * The endless class board (design: canvas “Hoopo — Whiteboard”). Pan with a drag or the wheel,
  * zoom with a pinch or Ctrl+wheel. The teacher has every tool; a learner who may write can add
  * ink, shapes and notes; otherwise it only shows.
  */
 export function Board({
+  ref,
   scene,
   access,
   onChange,
   onAdd,
   onRemove,
-  upload,
+  uploads,
+  kept,
   follow,
   onView,
+  onGesture,
+  gestures,
   onLaser,
   laser,
   locked = false,
@@ -285,11 +363,13 @@ export function Board({
   allPages,
   lead,
   pageMenu,
+  onStep,
   trail,
   barTo,
   children,
   className = "",
 }: {
+  ref?: Ref<BoardHandle>;
   scene: Scene;
   access: BoardAccess;
   /** access "all": the board after each change. */
@@ -298,8 +378,15 @@ export function Board({
   onAdd?: (item: BoardItem) => void;
   /** access "ink": the learner takes back one of their own items. */
   onRemove?: (id: string) => void;
-  /** The teacher's upload (a page picture or a listening clip): the file's id, or null. */
-  upload?: (file: Blob, name: string) => Promise<string | null>;
+  /** The teacher's files on their way to this page (pictures, book pages, listening clips). */
+  uploads?: {
+    list: Upload[];
+    add: (files: NewFile[], release?: () => void) => void;
+    retry: (id: string) => void;
+    cancel: (id: string) => void;
+  };
+  /** The tool and its options, kept while the pages turn (each page is a board of its own). */
+  kept?: Kept;
   /** When the class timer ends (ms since 1970), shown to everyone; null: no timer. */
   timer?: number | null;
   /** The teacher starts the class timer, or stops it (null). */
@@ -316,6 +403,10 @@ export function Board({
   follow?: Box | null;
   /** The world box in view, as it changes (the teacher, for followers). */
   onView?: (box: Box) => void;
+  /** What the teacher is doing, as it changes; null just before the change that finishes it. */
+  onGesture?: (gesture: Gesture | null) => void;
+  /** What the teacher is doing right now, for a learner's copy to show. */
+  gestures?: GestureFeed;
   /** The teacher's laser dot as it moves ([point], or [] when it goes), never saved. */
   onLaser?: (dot: Point[]) => void;
   /** The other laser dots in the room (the teacher's, and learners' who may write). */
@@ -335,8 +426,9 @@ export function Board({
     list: ReactNode;
     index: number;
     count: number;
-    step: (by: -1 | 1) => void;
   };
+  /** Turns to the page before or after, if there is one. */
+  onStep?: (by: -1 | 1) => void;
   /** Controls at the end of the top bar (the live room's own: microphone, people, leave). */
   trail?: ReactNode;
   /** Why a learner's tools are locked, shown beside them (on a phone, instead of them). */
@@ -362,27 +454,35 @@ export function Board({
   // A bar that lives elsewhere takes no room on the board.
   const barH = barTo !== undefined ? 0 : bar.height || 56;
   const [cam, setCam] = useState<Camera>({ x: 0, y: 0, z: 0.25 });
-  const [animate, setAnimate] = useState(false);
-  const [tool, setTool] = useState<Tool>(access === "none" ? "hand" : "pen");
+  // How the view gets to a new place: at once, gliding there, or keeping up with the teacher's.
+  const [animate, setAnimate] = useState<"glide" | "follow" | null>(null);
+  const [tool, setTool] = useKept<Tool>(
+    kept,
+    "tool",
+    "pen",
+    access === "none" ? "hand" : undefined,
+  );
+  // The tools' options show under the bar: from the first press on a tool, for each tool after it.
+  const [row, setRow] = useKept(kept, "row", false);
   // Each group's last tool, shown on its button.
-  const [lastPen, setLastPen] = useState<Tool>("pen");
+  const [lastPen, setLastPen] = useKept<Tool>(kept, "lastPen", "pen");
   // The style of the next text box (tap the Text tool again to change it).
-  const [textStyle, setTextStyle] = useState<TextStyle>(DEFAULT_TEXT);
-  const [color, setColor] = useState<string>(INKS[1]);
-  const [width, setWidth] = useState<number>(PEN_WIDTHS[1]);
-  const [reach, setReach] = useState<number>(ERASER_SIZES[1]);
+  const [textStyle, setTextStyle] = useKept<TextStyle>(kept, "textStyle", DEFAULT_TEXT);
+  const [color, setColor] = useKept<string>(kept, "color", INKS[1]);
+  const [width, setWidth] = useKept<number>(kept, "width", PEN_WIDTHS[1]);
+  const [reach, setReach] = useKept<number>(kept, "reach", ERASER_SIZES[1]);
   // The colour of the next sticky note: the last one picked.
-  const [tape, setTape] = useState<{ color: string; width: number }>({
+  const [tape, setTape] = useKept<{ color: string; width: number }>(kept, "tape", {
     color: TAPE_COLORS[0],
     width: TAPE_WIDTHS[1],
   });
-  const [noteFill, setNoteFill] = useState<string>(NOTE_FILLS[0]);
+  const [noteFill, setNoteFill] = useKept<string>(kept, "noteFill", NOTE_FILLS[0]);
   // Where a finger or pencil is rubbing out (a mouse has the ring as its pointer).
   const [rub, setRub] = useState<Point | null>(null);
-  const [shapeFill, setShapeFill] = useState<ShapeFill>("none");
-  const [shapeDash, setShapeDash] = useState<ShapeDash>("solid");
+  const [shapeFill, setShapeFill] = useKept<ShapeFill>(kept, "shapeFill", "none");
+  const [shapeDash, setShapeDash] = useKept<ShapeDash>(kept, "shapeDash", "solid");
   const [sel, setSel] = useState<string[]>([]);
-  const [draft, setDraft] = useState<BoardItem | null>(null);
+  const [draft, setDraft] = useState<ShapeItem | null>(null);
   const [lasso, setLasso] = useState<Point[] | null>(null);
   // The lasso loop stays drawn around what it picked and travels with it, as in note apps.
   const [loop, setLoop] = useState<Point[] | null>(null);
@@ -405,35 +505,31 @@ export function Board({
   const [edits, setEdits] = useState<[BoardItem, BoardItem][]>([]);
   // Where the press that opened the text box was (on screen): the caret goes there.
   const [caret, setCaret] = useState<Point | null>(null);
-  // A note just made: its placeholder text is selected, so typing replaces it.
+  // A text box just made.
   const [fresh, setFresh] = useState<string | null>(null);
+  // Where the new text was asked for (world x), and which way the text being typed runs.
+  const [freshX, setFreshX] = useState(0);
+  const [typedRtl, setTypedRtl] = useState(false);
+  // The picked text box as it really is on screen (world units): its text decides its height.
+  const [noteSize, setNoteSize] = useState<{ id: string; w: number; h: number } | null>(null);
   const [menu, setMenu] = useState<
-    | "ink"
-    | "eraser"
-    | "timer"
-    | "style"
-    | "text"
-    | "add"
-    | "plan"
-    | "export"
-    | "paper"
-    | "pages"
-    | "zoom"
-    | null
+    "timer" | "style" | "add" | "plan" | "export" | "paper" | "pages" | "zoom" | null
   >(null);
   const [pdf, setPdf] = useState<File | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, Point>());
-  // The pen line being drawn: its points and its path element, updated once a frame without a
-  // React render, so an Apple Pencil's 240 points a second keep up with the hand.
+  // The pen line being drawn: its points and its canvas, updated once a frame without a React
+  // render, so a pen's 240 points a second keep up with the hand.
   const live = useRef<Point[]>([]);
-  const liveEl = useRef<SVGPathElement | null>(null);
+  const liveInk = useRef<LiveInkHandle | null>(null);
   const liveFrame = useRef(0);
   // While a pointer is down: the board's box (read once, not on every one of a pencil's ~240
   // events a second) and the points the browser predicts ahead of the pen (drawn, never saved).
   const box0 = useRef<DOMRect | null>(null);
   const ahead = useRef<Point[]>([]);
+  // Where the pointer is over the board (on screen): the zoom keys zoom there.
+  const hover = useRef<{ clientX: number; clientY: number } | null>(null);
   const inkByPen = useRef(false);
   // Once a stylus has touched the board, fingers only move and zoom it (a resting palm never
   // draws), and while the stylus is down other touches are ignored.
@@ -485,6 +581,7 @@ export function Board({
   useEffect(() => () => clearTimeout(laserTimer.current), []);
 
   // Kept the same array while nothing changes, so the ink and pictures aren't drawn again.
+  const doing = useGestures(gestures);
   const items = useMemo(() => {
     if (working) return working;
     const known = new Set(scene.items.map((i) => i.id));
@@ -493,8 +590,8 @@ export function Board({
       ? scene.items.map((i) => edits.find(([b]) => b === i)?.[1] ?? i)
       : scene.items;
     const shown = pending.length ? [...base, ...pending] : base;
-    return gone.length ? shown.filter((i) => !gone.includes(i.id)) : shown;
-  }, [working, scene.items, mine, gone, edits]);
+    return withGestures(gone.length ? shown.filter((i) => !gone.includes(i.id)) : shown, doing);
+  }, [working, scene.items, mine, gone, edits, doing]);
   // The items in runs of one kind of layer (ink, pictures, notes), drawn in the list's order.
   const runs = useMemo(() => {
     const layer = (i: BoardItem) => (i.kind === "shape" ? "stroke" : i.kind);
@@ -506,7 +603,7 @@ export function Board({
     }
     return out;
   }, [items]);
-  const frames = workingFrames ?? scene.frames;
+  const frames = workingFrames ?? framesWith(scene.frames, doing);
   const paper = scene.paper ?? DEFAULT_PAPER;
   const dark = isDark(paper);
   const setPaper = (next: Paper) => onChange?.({ ...scene, paper: next });
@@ -527,6 +624,7 @@ export function Board({
   );
   const penTools: Tool[] = tools.filter((k) => k === "pen" || k === "highlighter" || k === "cover");
   const penOn = penTools.includes(tool);
+  const shapeOn = SHAPES.includes(tool as Shape);
   const penShown = penOn ? tool : lastPen;
 
   const say = (text: string) => {
@@ -536,13 +634,18 @@ export function Board({
 
   // ---- camera ----
   const moveCam = (next: Camera, anim = false) => {
-    setAnimate(anim);
+    setAnimate(anim ? "glide" : null);
     setCam(next);
   };
   const toWorld = useCallback(
     (p: Point): Point => [(p[0] - cam.x) / cam.z, (p[1] - cam.y) / cam.z],
     [cam],
   );
+  /** A pointer's place on the board's own screen. */
+  const local = (e: { clientX: number; clientY: number }): Point => {
+    const r = box0.current ?? viewport.current!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
   // The board in view is the part under the top bar.
   const fit = (box: Box, margin?: number): Camera => {
     const c = fitBox(box, size.width, size.height - barH, margin);
@@ -552,10 +655,11 @@ export function Board({
   const fitAll = () => {
     const box = union([
       ...scene.frames.map((f) => ({ x: f.x, y: f.y - 80, w: f.w, h: f.h + 80 })),
-      ...items.map(bbox),
+      ...items.map((i) => bbox(i)),
     ]);
     if (box) goTo(box);
   };
+  const centreOfView: Point = [size.width / 2, size.height / 2];
   const ready = size.width > 0;
   // Adjusted while rendering (not in an effect): fit the board once, then follow the teacher.
   const [fitted, setFitted] = useState(false);
@@ -564,8 +668,13 @@ export function Board({
   if (ready && follow) {
     if (followed?.box !== follow || followed.w !== size.width || followed.h !== size.height) {
       setFollowed({ box: follow, w: size.width, h: size.height });
-      setAnimate(true);
-      setCam(fit(follow, 0));
+      const next = fit(follow, 0);
+      // Far off, the teacher went somewhere else: glide there. Near, they are moving the board.
+      const far =
+        Math.hypot(next.x - cam.x, next.y - cam.y) > Math.min(size.width, size.height) / 2 ||
+        Math.abs(Math.log(next.z / cam.z)) > 0.5;
+      setAnimate(far ? "glide" : "follow");
+      setCam(next);
     }
   } else if (ready && fitted && (seenSize.w !== size.width || seenSize.h !== size.height)) {
     // The board got narrower or wider (a side panel opened): what was in the middle stays there.
@@ -581,7 +690,7 @@ export function Board({
     setSeenSize({ w: size.width, h: size.height });
     const box = union([
       ...scene.frames.map((f) => ({ x: f.x, y: f.y - 80, w: f.w, h: f.h + 80 })),
-      ...scene.items.map(bbox),
+      ...scene.items.map((i) => bbox(i)),
     ]);
     if (box) setCam(fit(box));
   }
@@ -605,7 +714,7 @@ export function Board({
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
-      setAnimate(false);
+      setAnimate(null);
       if (e.ctrlKey || e.metaKey)
         setCam((c) =>
           zoomAt(c, [e.clientX - r.left, e.clientY - r.top], Math.exp(-e.deltaY * 0.01)),
@@ -667,6 +776,9 @@ export function Board({
       ]);
     }
   };
+  useImperativeHandle(ref, () => ({
+    insert: (item, known) => commit(putUnder(items, item, known)),
+  }));
   const doUndo = () => {
     if (access === "ink") {
       const id = own.at(-1);
@@ -711,7 +823,7 @@ export function Board({
    * when those are in view, otherwise in the middle of the view (they were cut, or you moved on).
    */
   const place = (from: BoardItem[], frame?: Frame) => {
-    const box = frame ?? union(from.map(bbox));
+    const box = frame ?? union(from.map((i) => bbox(i)));
     if (!box) return null;
     if (items.length + from.length > MAX_ITEMS || (frame && scene.frames.length >= MAX_FRAMES)) {
       say(t("errors.full"));
@@ -748,11 +860,15 @@ export function Board({
     items: onFrame(items, scene.frames[k]),
     frame: scene.frames[k],
   });
+  /** The computer's clipboard gives up what it had: this copy is the one to paste next. */
+  const takeClipboard = () => void navigator.clipboard?.writeText("Hoopo").catch(() => {});
   const copySel = () => {
+    takeClipboard();
     if (sel.length) setClip({ items: picked() });
     else if (frameSel !== null) setClip(frameClip(frameSel));
   };
   const cut = () => {
+    takeClipboard();
     if (sel.length) {
       setClip({ items: picked() });
       removeSel();
@@ -805,17 +921,48 @@ export function Board({
     setLoop(null);
     setMenu(null);
   };
+  /** A press on a tool's button: picks it, with its options, which stay until another tool. */
+  const pressTool = (next: Tool, on: boolean) => {
+    setRow(true);
+    if (on) setMenu(null);
+    else pickTool(next);
+  };
+  // The timer's own row takes the same place while it is open.
+  const shownRow = row && access !== "none" && menu !== "timer" ? rowOf(tool) : null;
 
   useEffect(() => {
     if (access === "none") return;
     const key = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-      const mod = e.ctrlKey || e.metaKey;
+      const inText = target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+      // With Ctrl+Alt a shortcut works even while typing (a text box, the chat), so a pen
+      // tablet's keys always do their job. AltGr looks the same on Windows, but types letters.
+      const pad = e.ctrlKey && e.altKey && !e.metaKey && !e.getModifierState("AltGraph");
+      if (inText && !pad) return;
+      const mod = (e.ctrlKey || e.metaKey) && !pad;
       // The key's place, not its letter: the shortcuts work on a Persian keyboard too.
       const letter = e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : "";
       const teacher = access === "all";
-      if (mod && letter === "z") {
+      const tool = KEYS[letter];
+      const zoom = ZOOM_KEYS[e.code];
+      const turn = PAGE_KEYS[e.code];
+      if (pad) {
+        if (letter !== "z" && !tool && !zoom && !turn) return;
+        e.preventDefault();
+        if (inText) target.blur();
+        // Leaving a text box on the board is a change of its own: the next press undoes it.
+        if (letter === "z" && editing) return;
+      }
+      if (zoom && (pad || !e.altKey)) {
+        // Ctrl + and Ctrl - too: the browser's own zoom would only make the toolbar bigger.
+        e.preventDefault();
+        const at = hover.current ? local(hover.current) : centreOfView;
+        moveCam(zoomAt(cam, at, zoom), !e.repeat);
+      } else if (turn && teacher && (pad || (!mod && !e.altKey))) {
+        e.preventDefault();
+        // Not in the middle of a line, and one page for one press.
+        if (!drag.current && !e.repeat) onStep?.(turn);
+      } else if ((mod || pad) && letter === "z") {
         e.preventDefault();
         if (e.shiftKey && teacher) doRedo();
         else doUndo();
@@ -834,9 +981,6 @@ export function Board({
         e.preventDefault();
         if (letter === "c") copySel();
         else cut();
-      } else if (teacher && mod && letter === "v" && clip) {
-        e.preventDefault();
-        paste();
       } else if (teacher && mod && sel.length && /^Bracket(Left|Right)$/.test(e.code)) {
         // Ctrl ] / Ctrl [ one step, with Shift all the way (as in drawing apps).
         e.preventDefault();
@@ -855,9 +999,8 @@ export function Board({
       } else if (e.key === "Escape") {
         setSel([]);
         setMenu(null);
-      } else if (!mod && !e.altKey) {
-        const next = KEYS[letter];
-        if (next && (tools.includes(next) || next === "text")) pickTool(next);
+      } else if (pad || (!mod && !e.altKey)) {
+        if (tool && (tools.includes(tool) || tool === "text")) pickTool(tool);
       }
     };
     addEventListener("keydown", key);
@@ -865,11 +1008,7 @@ export function Board({
   });
 
   // ---- pointer input ----
-  const local = (e: { clientX: number; clientY: number }): Point => {
-    const r = box0.current ?? viewport.current!.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top];
-  };
-  const selBox = () => union(items.filter((i) => sel.includes(i.id)).map(bbox));
+  const selBox = () => union(items.filter((i) => sel.includes(i.id)).map((i) => bbox(i)));
   const shownLoop = tool === "lasso" && sel.length && loop ? loop : null;
   const hitAt = (target: Element, w: Point) => {
     const el = target.closest("[data-id]");
@@ -885,20 +1024,28 @@ export function Board({
   const finishInk = (item: Extract<BoardItem, { kind: "stroke" }>) => {
     cancelAnimationFrame(liveFrame.current);
     liveFrame.current = 0;
-    commit([...items, ...splitStroke({ ...item, pts: live.current }, newId)]);
+    const pts = finishLine(live.current, SMOOTH_PX / cam.z);
+    onGesture?.(null);
+    commit([...items, ...splitStroke({ ...item, pts }, newId)]);
     live.current = [];
-    setDraft(null);
+    liveInk.current?.clear();
   };
   const dropDrawing = () => {
+    onGesture?.(null);
     cancelAnimationFrame(liveFrame.current);
     liveFrame.current = 0;
     live.current = [];
+    liveInk.current?.clear();
     setDraft(null);
     setWorking(null);
     setLasso(null);
     setRub(null);
   };
 
+  /** A sticky note that still says "New note" (they were made with it before): it opens empty. */
+  const isUntouched = (i: NoteItem) => i.sticky && i.text === t("newNote");
+  /** One tap writes in it; other text is picked by the first tap and opened by the next. */
+  const isBlank = (i: BoardItem) => i.kind === "note" && i.sticky && (!i.text || isUntouched(i));
   /** Opens a text box for typing, the caret where it was pressed (as in note apps). */
   const typeIn = (id: string, at: Point | null) => {
     const note = items.find((i) => i.id === id);
@@ -906,12 +1053,17 @@ export function Board({
     setSel([id]);
     setCaret(at);
     setFresh(null);
+    const words = note?.kind === "note" && !isUntouched(note) ? note.text : "";
+    setTypedRtl((directionOf(words) ?? (rtl ? "rtl" : "ltr")) === "rtl");
     setEditing(id);
   };
-  /** Brings a text box out from under the bars over the board (the docked text bar on phones). */
+  /** How wide a text box gets to be: a line of text, but not wider than the view. */
+  const textRoom = (style: TextStyle, zoom: number) =>
+    Math.min(newTextWidth(style), (size.width / zoom) * 0.8);
+  /** Moves a text box down when there is no room over it for the text bar. */
   const reveal = (note: BoardItem) => {
     const top = bbox(note).y * cam.z + cam.y,
-      clear = barH + 16 + (size.width < 768 ? 56 : 0);
+      clear = barH + 24 + BAR_ROOM;
     if (top < clear) moveCam({ ...cam, y: cam.y + clear - top }, true);
   };
   const tapCover = (id: string) =>
@@ -926,6 +1078,8 @@ export function Board({
     id && canEdit(id) && items.some((i) => i.id === id && i.kind === "note") ? id : undefined;
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    // The room's own menus open over the board from its bar: a press there is not on the board.
+    if (!e.currentTarget.contains(e.target as Element)) return;
     // A right click is no stroke; a pen's side button (reported as button 2) still writes.
     if ((e.target as Element).closest("[data-ui]") || (e.button === 2 && e.pointerType !== "pen"))
       return;
@@ -957,6 +1111,8 @@ export function Board({
       if (tool === "text") return setSel([]);
     }
     setMenu(null);
+    // A zoom still gliding goes to its end, so the pen lands where it points.
+    setAnimate(null);
     box0.current = viewport.current!.getBoundingClientRect();
     pointers.current.set(e.pointerId, local(e));
     try {
@@ -1063,7 +1219,8 @@ export function Board({
         loop0: null,
         // A second press on the picked text box types in it; a press on a cover opens or shuts it.
         tap:
-          (sel.length === 1 && sel[0] === hit.id ? tapNote(hit.id) : undefined) ?? tapCover(hit.id),
+          ((sel.length === 1 && sel[0] === hit.id) || isBlank(hit) ? tapNote(hit.id) : undefined) ??
+          tapCover(hit.id),
         at: [e.clientX, e.clientY],
       };
       return;
@@ -1074,9 +1231,9 @@ export function Board({
       return;
     }
     if (tool === "eraser") {
-      drag.current = { mode: "erase", before: items };
+      drag.current = { mode: "erase", before: items, now: items, way: [w] };
       if (e.pointerType !== "mouse") setRub(w);
-      erase(items, w, items);
+      erase(drag.current, w);
       return;
     }
     if (tool === "lasso" && shownLoop && inPolygon(w, shownLoop)) {
@@ -1098,7 +1255,8 @@ export function Board({
       setLasso([w]);
       return;
     }
-    setSel([]);
+    // Nothing picked: left alone, so a new pen line starts without drawing the page again.
+    if (sel.length) setSel([]);
     if (tool === "pen" || tool === "highlighter") {
       const hl = tool === "highlighter";
       const item = {
@@ -1111,9 +1269,10 @@ export function Board({
       };
       live.current = [w];
       inkByPen.current = e.pointerType === "pen";
-      setDraft(item);
-      // The line travels with the drag: a quick tap ends before React draws the draft.
       drag.current = { mode: "ink", item };
+      liveInk.current?.start({ ...item, color: shownInk(item.color, paper) });
+      liveInk.current?.draw(live.current, []);
+      onGesture?.({ t: "ink", ...look(item), z: cam.z, pts: live.current });
     } else if (tool === "cover") {
       setDraft({
         id: newId(),
@@ -1146,15 +1305,20 @@ export function Board({
     } else if (tool === "sticky" || tool === "text") {
       const sticky = tool === "sticky",
         id = newId();
+      // The box has a width, so its lines stand left, in the middle or right in it.
+      const style = onBoard(sticky ? DEFAULT_STICKY : textStyle, cam.z);
+      const wide = textRoom(style, cam.z),
+        unit = 1 / cam.z;
       const note: BoardItem = {
         id,
         kind: "note",
         sticky,
-        x: w[0] - (sticky ? 130 : 10),
-        y: w[1] - (sticky ? 100 : 24),
-        text: sticky ? t("newNote") : t("newText"),
+        ...(sticky ? { unit } : { w: wide }),
+        x: sticky ? w[0] - 130 * unit : textX(w[0], wide, sideOf(style, rtl), 10 * unit),
+        y: w[1] - (sticky ? 100 : 24) * unit,
+        text: "",
         fill: noteFill,
-        style: sticky ? DEFAULT_STICKY : textStyle,
+        style,
       };
       commit([...items, note]);
       if (access !== "none") {
@@ -1164,24 +1328,33 @@ export function Board({
         setSel([id]);
         setEditing(id);
         setFresh(id);
+        setCaret(null);
+        setFreshX(w[0]);
+        setTypedRtl(rtl);
       }
     }
   };
 
   /** Rubs out what is under the eraser; a learner only rubs out their own marks. */
-  const erase = (from: BoardItem[], w: Point, before: BoardItem[]) => {
-    let changed = false;
-    const left = from.flatMap((i) => {
-      if (access === "ink" && !own.includes(i.id) && before.some((j) => j.id === i.id)) return [i];
-      const out = eraseAt(i, w, reach / cam.z, newId);
-      if (!out) return [i];
-      changed = true;
-      return out;
-    });
-    if (changed) setWorking(left);
+  const erase = (d: Extract<Drag, { mode: "erase" }>, w: Point) => {
+    const from = d.way.at(-1)!;
+    d.way.push(w);
+    if (access === "all") onGesture?.({ t: "erase", r: reach / cam.z, z: cam.z, pts: d.way });
+    const left = eraseAlong(
+      d.now,
+      from,
+      w,
+      reach / cam.z,
+      newId,
+      (i) => access === "all" || own.includes(i.id) || !d.before.some((j) => j.id === i.id),
+    );
+    if (!left) return;
+    d.now = left;
+    setWorking(left);
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    hover.current = { clientX: e.clientX, clientY: e.clientY };
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, local(e));
     const d = drag.current;
     // A mouse shows the laser without pressing; a finger or pen draws it while pressed.
@@ -1194,7 +1367,9 @@ export function Board({
       // Every point the stylus reported since the last event, not only the last one.
       const pts = live.current;
       const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
-      ahead.current = (e.nativeEvent.getPredictedEvents?.() ?? []).map((ev) => toWorld(local(ev)));
+      ahead.current = (e.nativeEvent.getPredictedEvents?.() ?? [])
+        .filter((ev) => ev.timeStamp - e.timeStamp <= AHEAD_MS)
+        .map((ev) => toWorld(local(ev)));
       for (const ev of events.length ? events : [e.nativeEvent]) {
         const q = toWorld(local(ev));
         const last = pts[pts.length - 1];
@@ -1202,8 +1377,9 @@ export function Board({
       }
       liveFrame.current ||= requestAnimationFrame(() => {
         liveFrame.current = 0;
-        liveEl.current?.setAttribute("d", strokePath([...live.current, ...ahead.current]));
+        liveInk.current?.draw(live.current, ahead.current);
       });
+      onGesture?.({ t: "ink", ...look(d.item), z: cam.z, pts });
       return;
     }
     const p = local(e),
@@ -1220,11 +1396,12 @@ export function Board({
       moveCam({ x: d.cam0.x + p[0] - d.start[0], y: d.cam0.y + p[1] - d.start[1], z: d.cam0.z });
     } else if (d.mode === "draw") {
       setDraft((it) => (it?.kind === "shape" ? { ...it, b: w } : it));
+      if (draft) onGesture?.({ t: "shape", item: { ...draft, b: w } });
     } else if (d.mode === "lasso") {
       setLasso((l) => (l ? [...l, w] : l));
     } else if (d.mode === "erase") {
       if (e.pointerType !== "mouse") setRub(w);
-      erase(working ?? d.before, w, d.before);
+      erase(d, w);
     } else if (d.mode === "frame" || d.mode === "frameSize") {
       const dx = w[0] - d.start[0],
         dy = w[1] - d.start[1];
@@ -1234,16 +1411,26 @@ export function Board({
           ? { ...f, x: f.x + dx, y: f.y + dy }
           : { ...f, w: Math.max(300, f.w + dx), h: Math.max(200, f.h + dy) };
       setWorkingFrames(scene.frames.map((g, j) => (j === d.k ? moved : g)));
+      onGesture?.({
+        t: "move",
+        ids: d.mode === "frame" ? d.ids : [],
+        dx,
+        dy,
+        k: d.k,
+        frame: moved,
+      });
       if (d.mode === "frame")
         setWorking(d.before.map((i) => (d.ids.includes(i.id) ? moveBy(i, dx, dy) : i)));
     } else if (d.mode === "move") {
       const dx = w[0] - d.start[0],
         dy = w[1] - d.start[1];
       setWorking(d.before.map((i) => (d.ids.includes(i.id) ? moveBy(i, dx, dy) : i)));
+      onGesture?.({ t: "move", ids: d.ids, dx, dy });
       if (d.loop0) setLoop(d.loop0.map((q): Point => [q[0] + dx, q[1] + dy]));
     } else if (d.mode === "width") {
-      const w0 = Math.max(60, (w[0] - d.x0) / d.sc);
+      const w0 = Math.max(48 / (cam.z * d.sc), (w[0] - d.x0) / d.sc);
       setWorking(d.before.map((i) => (i.id === d.id && i.kind === "note" ? { ...i, w: w0 } : i)));
+      onGesture?.({ t: "note", id: d.id, w: w0 });
     } else if (d.mode === "scale" || d.mode === "rotate") {
       let k = 1,
         rad = 0;
@@ -1253,6 +1440,7 @@ export function Board({
         if (e.shiftKey) rad = Math.round(rad / (Math.PI / 12)) * (Math.PI / 12);
       }
       setWorking(d.before.map((i) => (d.ids.includes(i.id) ? transformAbout(i, d.c, k, rad) : i)));
+      onGesture?.({ t: "turn", ids: d.ids, c: d.c, k, rad });
       if (d.loop0) setLoop(d.loop0.map((q) => pointAbout(q, d.c, k, rad)));
     }
   };
@@ -1269,8 +1457,12 @@ export function Board({
     if (d?.mode === "erase") setRub(null);
     if (!ours || !d || (d.mode === "pinch" && pointers.current.size)) return;
     drag.current = null;
+    onGesture?.(null);
     if (d.mode === "ink") {
       finishInk(d.item);
+    } else if (d.mode === "erase") {
+      setWorking(null);
+      commit(d.now, d.before);
     } else if (d.mode === "draw" && draft) {
       const tiny =
         draft.kind === "shape" &&
@@ -1318,46 +1510,52 @@ export function Board({
   };
 
   // ---- pictures ----
-  const addImages = async (pages: { blob: Blob; name: string; w: number; h: number }[]) => {
-    if (!upload) return;
-    const ids = await Promise.all(pages.map((pg) => upload(pg.blob, pg.name)));
-    if (ids.some((id) => !id)) say(t("errors.failed"));
+  /** Pictures side by side, where there is room: each shows its progress there until it is up. */
+  const addPictures = (pictures: PdfPick[], release?: () => void) => {
+    const waiting = uploads?.list.map((u) => bbox(u.item)) ?? [];
+    if (!uploads || items.length + waiting.length + pictures.length > MAX_ITEMS) {
+      release?.();
+      return say(t("errors.full"));
+    }
     const gap = 60,
       width = 640;
-    const placed = pages.flatMap((pg, k) => (ids[k] ? [{ ...pg, fileId: ids[k]! }] : []));
-    if (!placed.length) return;
-    const heights = placed.map((pg) => (width * pg.h) / Math.max(1, pg.w));
-    const total = placed.length * width + (placed.length - 1) * gap;
+    const heights = pictures.map((p) => (width * p.h) / Math.max(1, p.w));
+    const total = pictures.length * width + (pictures.length - 1) * gap;
     const centreY = toWorld([size.width / 2, size.height / 2])[1];
-    const spot = freeSpot(items, scene.frames, total, Math.max(...heights), centreY);
-    const added: BoardItem[] = placed.map((pg, k) => ({
-      id: newId(),
-      kind: "image",
-      fileId: pg.fileId,
-      x: spot.x + k * (width + gap),
-      y: spot.y,
-      w: width,
-      h: heights[k],
-    }));
-    commit([...items, ...added]);
-    setTool("select");
-    setSel(added.map((a) => a.id));
+    const taken = [...scene.frames, ...waiting];
+    const spot = freeSpot(items, taken, total, Math.max(...heights), centreY);
+    uploads.add(
+      pictures.map(({ name, preview, make }, k) => ({
+        name,
+        preview,
+        make,
+        item: {
+          id: newId(),
+          kind: "image",
+          fileId: "",
+          x: spot.x + k * (width + gap),
+          y: spot.y,
+          w: width,
+          h: heights[k],
+        },
+      })),
+      release,
+    );
     goTo(spot);
   };
   /** A listening clip, as a card in the middle of the view, the same size at any zoom. */
-  const pickAudio = async (file: File | undefined) => {
+  const pickAudio = (file: File | undefined) => {
     setMenu(null);
-    if (!file || !upload) return;
+    if (!file || !uploads) return;
     if (!file.type.startsWith("audio/")) return say(t("errors.file_type"));
-    const fileId = await upload(file, file.name);
-    if (!fileId) return say(t("errors.failed"));
+    if (file.size > MAX_FILE_BYTES) return say(t("errors.file_size"));
     const [cx, cy] = toWorld([size.width / 2, size.height / 2]),
       w = 380,
       h = 112;
-    const clip: AudioItem = {
+    const item: AudioItem = {
       id: newId(),
       kind: "audio",
-      fileId,
+      fileId: "",
       name: file.name.trim().slice(0, 120) || t("tools.audio"),
       x: cx - w / 2,
       y: cy - h / 2,
@@ -1365,17 +1563,52 @@ export function Board({
       h,
       sc: Math.min(1000, Math.max(0.01, 1 / cam.z)),
     };
-    commit([...items, clip]);
-    setTool("select");
-    setSel([clip.id]);
+    uploads.add([{ name: file.name, item, make: async () => file }]);
   };
-  const pickImage = async (file: File | undefined) => {
+  const pickImages = async (files: File[]) => {
     setMenu(null);
-    if (!file || !file.type.startsWith("image/")) return;
-    const bitmap = await createImageBitmap(file).catch(() => null);
-    if (!bitmap) return say(t("errors.file_type"));
-    await addImages([{ blob: file, name: file.name, w: bitmap.width, h: bitmap.height }]);
+    const opened = await Promise.all(
+      files.map(async (file) => {
+        const bitmap = await createImageBitmap(file).catch(() => null);
+        return bitmap && { file, bitmap, preview: URL.createObjectURL(file) };
+      }),
+    );
+    const good = opened.filter((o) => o !== null);
+    if (good.length < files.length) say(t("errors.file_type"));
+    if (!good.length) return;
+    addPictures(
+      good.map(({ file, bitmap, preview }) => ({
+        name: file.name,
+        w: bitmap.width,
+        h: bitmap.height,
+        preview,
+        make: () => readyPicture(file, bitmap),
+      })),
+      () =>
+        good.forEach(({ bitmap, preview }) => {
+          bitmap.close();
+          URL.revokeObjectURL(preview);
+        }),
+    );
   };
+  useEffect(() => {
+    // Ctrl+V or Cmd+V: a picture copied anywhere (a screenshot, a web page, a file), or what was
+    // copied on the board. Copying on the board empties the clipboard, so a picture is newer.
+    const pasted = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (access !== "all" || document.querySelector("dialog[open]")) return;
+      if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      const pictures = [...(e.clipboardData?.files ?? [])].filter((f) =>
+        f.type.startsWith("image/"),
+      );
+      if (!pictures.length && !clip) return;
+      e.preventDefault();
+      if (pictures.length) void pickImages(pictures);
+      else paste();
+    };
+    addEventListener("paste", pasted);
+    return () => removeEventListener("paste", pasted);
+  });
 
   const addFrame = () => {
     const centreY = toWorld([size.width / 2, size.height / 2])[1];
@@ -1392,12 +1625,13 @@ export function Board({
   const download = async (kind: "png" | "pdf") => {
     setMenu(null);
     say(t("exporting"));
-    const file = await (kind === "pdf" ? boardPdf(allPages ?? [scene]) : boardPicture(scene)).catch(
+    const made = await (kind === "pdf" ? boardPdf(allPages ?? [scene]) : boardPicture(scene)).catch(
       () => null,
     );
-    if (!file) return say(t("errors.export"));
+    if (!made) return say(t("errors.export"));
+    if (made.missing) say(t("errors.exportMissing", { count: made.missing }));
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(file);
+    a.href = URL.createObjectURL(made.file);
     a.download = `board.${kind}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
@@ -1405,7 +1639,7 @@ export function Board({
 
   // ---- rendering ----
   const z = cam.z;
-  const centre = toWorld([size.width / 2, size.height / 2]);
+  const centre = toWorld(centreOfView);
   const current =
     z >= 0.3
       ? scene.frames.findIndex(
@@ -1416,7 +1650,28 @@ export function Board({
             centre[1] <= f.y + f.h,
         )
       : -1;
-  const sb = access !== "none" ? selBox() : null;
+  // One text box picked: the text bar over it (docked under the top bar on phones).
+  const noteSel =
+    access !== "none" && sel.length === 1
+      ? items.find((i): i is NoteItem => i.id === sel[0] && i.kind === "note")
+      : undefined;
+  const noteId = noteSel?.id;
+  useLayoutEffect(() => {
+    const el =
+      noteId && viewport.current?.querySelector<HTMLElement>(`[data-note][data-id="${noteId}"]`);
+    if (!el) return;
+    const read = () => setNoteSize({ id: noteId, w: el.offsetWidth, h: el.offsetHeight });
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+    // Typing swaps the element for a fresh one.
+  }, [noteId, editing]);
+  const realBox =
+    noteSel && noteSize?.id === noteSel.id
+      ? { x: noteSel.x, y: noteSel.y, w: noteSize.w, h: noteSize.h }
+      : undefined;
+  const sb = access === "none" ? null : realBox ? bbox(noteSel!, realBox) : selBox();
   const pad = 12 / z;
   const box = sb && {
     x0: sb.x - pad,
@@ -1424,13 +1679,28 @@ export function Board({
     x1: sb.x + sb.w + pad,
     y1: sb.y + sb.h + pad,
   };
-  // One text box picked: the text bar over it (docked under the top bar on phones).
-  const noteSel =
-    box && sel.length === 1
-      ? items.find((i): i is NoteItem => i.id === sel[0] && i.kind === "note")
-      : undefined;
   const editNote = (patch: Partial<NoteItem>) =>
     noteSel && commit(items.map((j) => (j.id === noteSel.id ? { ...noteSel, ...patch } : j)));
+  // The size a text has on screen now, which is what the bar shows and changes.
+  const noteZoom = z * (noteSel?.sc ?? 1);
+  const barStyle = noteSel
+    ? { ...styleOf(noteSel), size: Math.round(styleOf(noteSel).size * noteZoom) }
+    : textStyle;
+  const restyleNote = (picked: TextStyle) => {
+    if (!noteSel) return setTextStyle(picked);
+    const style =
+      picked.size === barStyle.size
+        ? { ...picked, size: styleOf(noteSel).size }
+        : onBoard(picked, noteZoom);
+    // An older text box is only as wide as its words: a side to stand on needs a width, and the
+    // box keeps its left edge.
+    if (noteSel.sticky || noteSel.w || style.align === styleOf(noteSel).align)
+      return editNote({ style });
+    const { tx = 0, sc = 1 } = noteSel;
+    const from = realBox?.w ?? baseBox(noteSel).w,
+      w = Math.max(from, textRoom(style, z * sc));
+    editNote({ style, w, tx: tx - ((w - from) / 2) * (1 - sc) });
+  };
   // Beside the picked things, so the change shows as it is made; under its button if no room.
   const styleSpot = (b: NonNullable<typeof box>) => {
     const W = 320,
@@ -1467,16 +1737,23 @@ export function Board({
   // While typing only the text bar shows: no handles or selection bar in the way of the words.
   const typing = !!noteSel && editing === noteSel.id;
   // The rows over the picked things (the text bar on wide boards, then the selection bar) go
-  // above them, or below them when the top bar is in the way, so they never cover the board.
+  // above them, clear of the turning handle; below them when there is no room; and at the top of
+  // the board when there is none there either.
   const textRow = !!noteSel && !narrow;
   const rows = (typing ? 0 : 1) + (textRow ? 1 : 0);
-  const minTop = barH + 8 + (noteSel && narrow ? 56 : 0);
-  const above = box ? box.y0 * z + cam.y - (typing ? 12 : 55) - 60 * rows : 0;
-  const rowsTop = above >= minTop ? above : Math.max(minTop, box ? box.y1 * z + cam.y + 16 : 0);
-  const selTop = rowsTop + (textRow ? 60 : 0);
+  const minTop = barH + 8 + (noteSel && narrow ? BAR_ROOM : 0);
+  const above = box ? box.y0 * z + cam.y - (typing ? -8 : 55) - BAR_ROOM * rows : 0;
+  const below = box ? box.y1 * z + cam.y + 16 : 0;
+  const rowsTop =
+    above >= minTop
+      ? above
+      : below + BAR_ROOM * rows < size.height
+        ? Math.max(minTop, below)
+        : minTop;
+  const selTop = rowsTop + (textRow ? BAR_ROOM : 0);
   const textBar = noteSel
     ? { x: box ? ((box.x0 + box.x1) / 2) * z + cam.x : 0, y: rowsTop }
-    : access !== "none" && tool === "text" && menu === "text"
+    : shownRow === "text"
       ? { x: size.width / 2, y: barH + 8 }
       : null;
   const cursor =
@@ -1502,6 +1779,13 @@ export function Board({
                         ? "none"
                         : "crosshair";
 
+  // The board's own place and size on screen; the teacher's lines on a learner's board share it.
+  const worldClass = `absolute origin-top-left ${animate ? "transition-transform motion-reduce:transition-none" : ""} ${animate === "glide" ? "duration-500 ease-out" : "duration-150 ease-linear"}`;
+  const worldStyle = {
+    left: 0,
+    top: 0,
+    transform: `translate(${cam.x}px,${cam.y}px) scale(${z})`,
+  };
   const inBar = (bar: ReactElement) =>
     barTo === undefined ? bar : barTo ? createPortal(bar, barTo) : null;
 
@@ -1522,7 +1806,10 @@ export function Board({
       onPointerCancel={onPointerUp}
       // A pen that lost its grip without lifting (a system gesture) still ends its stroke.
       onLostPointerCapture={onPointerUp}
-      onPointerLeave={hideLaser}
+      onPointerLeave={() => {
+        hover.current = null;
+        hideLaser();
+      }}
       onDoubleClick={(e) => {
         // Pointer capture makes the board itself the target: look at what is under the pointer.
         const under = document.elementFromPoint(e.clientX, e.clientY);
@@ -1538,11 +1825,7 @@ export function Board({
       }}
     >
       {/* World coordinates are physical: the board itself is the same in both languages. */}
-      <div
-        dir="ltr"
-        className={`absolute origin-top-left ${animate ? "transition-transform duration-500 ease-out motion-reduce:transition-none" : ""}`}
-        style={{ left: 0, top: 0, transform: `translate(${cam.x}px,${cam.y}px) scale(${z})` }}
-      >
+      <div dir="ltr" className={worldClass} style={worldStyle}>
         {/* Frame bodies first, so no frame hides another's title or corner. */}
         {frames.map((f, k) => (
           <div
@@ -1606,7 +1889,7 @@ export function Board({
         ))}
         {/* Everything in the list's order, later over earlier: ink drawn together in one
             picture while nothing else comes between. */}
-        {runs.map((run) => {
+        {runs.map((run, k) => {
           const head = run[0];
           if (head.kind === "image")
             return <Pictures key={head.id} items={run} alt={t("picture")} />;
@@ -1615,7 +1898,8 @@ export function Board({
           if (head.kind !== "note")
             return (
               <svg
-                key={head.id}
+                // By place, not by its first line: rubbing that out must not draw the rest again.
+                key={`ink${k}`}
                 className="absolute start-0 top-0 overflow-visible"
                 width="1"
                 height="1"
@@ -1633,21 +1917,34 @@ export function Board({
                     key={`${i.id}:${editing === i.id}`}
                     item={i}
                     editing={editing === i.id}
-                    fresh={fresh === i.id}
+                    blank={isUntouched(i)}
+                    rtl={typedRtl}
+                    zoom={z}
                     at={editing === i.id ? caret : null}
                     paper={paper}
+                    onType={(text) => {
+                      onGesture?.({ t: "note", id: i.id, text: text.slice(0, MAX_NOTE) });
+                      const dir = directionOf(text);
+                      if (!dir) return;
+                      setTypedRtl(dir === "rtl");
+                      // A new text starts where it was asked for: Persian runs left from there,
+                      // English right.
+                      if (fresh !== i.id || !i.w || styleOf(i).align !== "start") return;
+                      const x = textX(freshX, i.w, dir === "rtl" ? "right" : "left", 10 / z);
+                      if (x !== i.x) commit(items.map((j) => (j.id === i.id ? { ...i, x } : j)));
+                    }}
                     onDone={(text) => {
+                      onGesture?.(null);
                       setEditing(null);
                       setFresh(null);
                       const typed = text.trim().slice(0, MAX_NOTE);
-                      // A text box left empty, or new and untouched, goes (as in note apps).
-                      if (!i.sticky && (!typed || (fresh === i.id && typed === i.text))) {
+                      // A text box left empty goes (as in note apps); an empty sticky note stays.
+                      if (!i.sticky && !typed) {
                         setSel((s) => s.filter((id) => id !== i.id));
                         return commit(items.filter((j) => j.id !== i.id));
                       }
-                      const clean = typed || t("note");
-                      if (clean !== i.text)
-                        commit(items.map((j) => (j.id === i.id ? { ...i, text: clean } : j)));
+                      if (typed !== i.text)
+                        commit(items.map((j) => (j.id === i.id ? { ...i, text: typed } : j)));
                     }}
                   />
                 ) : null,
@@ -1655,24 +1952,21 @@ export function Board({
             </Fragment>
           );
         })}
+        {uploads?.list.map((u) => (
+          <UploadCard
+            key={u.item.id}
+            upload={u}
+            zoom={z}
+            onRetry={() => uploads.retry(u.item.id)}
+            onCancel={() => uploads.cancel(u.item.id)}
+          />
+        ))}
         <svg
           className="absolute start-0 top-0 overflow-visible"
           width="1"
           height="1"
           aria-hidden="true"
         >
-          {draft?.kind === "stroke" && (
-            <path
-              ref={liveEl}
-              d={strokePath(draft.pts)}
-              fill="none"
-              stroke={shownInk(draft.color, paper)}
-              strokeWidth={draft.size}
-              strokeOpacity={draft.op}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
           {draft?.kind === "shape" && <InkPath item={draft} paper={paper} />}
           {shownLoop && (
             <path
@@ -1797,6 +2091,11 @@ export function Board({
         )}
       </div>
 
+      {gestures && (
+        <RemoteInk feed={gestures} paper={paper} className={worldClass} style={worldStyle} />
+      )}
+      <LiveInk ref={liveInk} cam={cam} />
+
       {/* ---- controls: one navy bar along the top, so the board below is free (as in GoodNotes).
            One row when it fits; on narrower boards the tools take a row of their own. ---- */}
       {inBar(
@@ -1808,7 +2107,7 @@ export function Board({
           data-ui
           className={`@container z-20 ${barTo === undefined ? "absolute inset-x-0 top-0" : "relative"}`}
         >
-          <div className="flex flex-wrap items-center gap-1 bg-navy px-2 py-1.5 text-white shadow-[0_6px_18px_rgba(27,37,64,.18)]">
+          <div className={`flex flex-wrap gap-1 shadow-[0_6px_18px_rgba(27,37,64,.18)] ${TOP_BAR}`}>
             <div className="flex min-w-0 items-center gap-1">
               {lead}
               {(scene.frames.length > 0 || access === "all") && (
@@ -1841,7 +2140,7 @@ export function Board({
                 // Until the teacher allows it, a learner's tools show but do nothing.
                 inert={locked && access === "none"}
                 title={locked && access === "none" ? t("live.locked") : undefined}
-                className={`${locked && access === "none" ? "opacity-40 @max-[40rem]:hidden" : ""} ${lead || trail ? "@max-[40rem]:order-last @max-[40rem]:basis-full" : ""} flex min-w-0 flex-1 items-center justify-center-safe gap-1 overflow-x-auto [scrollbar-width:none] @min-[40rem]:order-last @min-[40rem]:w-full @min-[40rem]:flex-none @min-[40rem]:flex-wrap @min-[40rem]:overflow-visible @min-[40rem]:border-t @min-[40rem]:border-white/10 @min-[40rem]:pt-1 @min-[70rem]:order-none @min-[70rem]:w-auto @min-[70rem]:flex-1 @min-[70rem]:border-0 @min-[70rem]:pt-0`}
+                className={`${locked && access === "none" ? "opacity-40 @max-[40rem]:hidden" : ""} ${lead || trail ? "@max-[40rem]:order-last @max-[40rem]:basis-full" : ""} flex min-w-0 flex-1 items-center justify-center-safe gap-1 overflow-x-auto md:gap-1.5 md:pointer-coarse:gap-1 [scrollbar-width:none] @min-[40rem]:order-last @min-[40rem]:w-full @min-[40rem]:flex-none @min-[40rem]:flex-wrap @min-[40rem]:overflow-visible @min-[40rem]:border-t @min-[40rem]:border-white/10 @min-[40rem]:pt-1 @min-[60rem]:order-none @min-[60rem]:w-auto @min-[60rem]:flex-1 @min-[60rem]:border-0 @min-[60rem]:pt-0`}
               >
                 {navTools.map((k) => (
                   <ToolButton
@@ -1856,43 +2155,28 @@ export function Board({
                   <ToolButton
                     icon={TOOL_ICONS[penShown]}
                     label={t(`tools.${penShown}`)}
-                    // Tapping the chosen pen again opens its colours, sizes and the highlighter.
-                    tip={penOn ? `${t(`tools.${penShown}`)} · ${t("toolOptions")}` : undefined}
                     dot={penShown === "pen" ? color : penShown === "cover" ? tape.color : undefined}
                     pressed={penOn}
-                    expanded={penOn ? menu === "ink" : undefined}
-                    onClick={() =>
-                      penOn ? setMenu(menu === "ink" ? null : "ink") : pickTool(penShown)
-                    }
+                    expanded={penOn ? shownRow === "ink" : undefined}
+                    onClick={() => pressTool(penShown, penOn)}
                   />
                 )}
                 {tools.includes("eraser") && (
                   <ToolButton
                     icon={Eraser}
                     label={t("tools.eraser")}
-                    // Tapping the chosen eraser again opens its sizes.
-                    tip={
-                      tool === "eraser" ? `${t("tools.eraser")} · ${t("toolOptions")}` : undefined
-                    }
                     pressed={tool === "eraser"}
-                    expanded={tool === "eraser" ? menu === "eraser" : undefined}
-                    onClick={() =>
-                      tool === "eraser"
-                        ? setMenu(menu === "eraser" ? null : "eraser")
-                        : pickTool("eraser")
-                    }
+                    expanded={tool === "eraser" ? shownRow === "eraser" : undefined}
+                    onClick={() => pressTool("eraser", tool === "eraser")}
                   />
                 )}
                 <ToolButton
-                  icon={SHAPES.includes(tool as Shape) ? SHAPE_ICONS[tool as Shape] : Shapes}
+                  icon={shapeOn ? SHAPE_ICONS[tool as Shape] : Shapes}
                   label={t("tools.shapes")}
                   dot={color}
-                  pressed={SHAPES.includes(tool as Shape)}
-                  expanded={menu === "ink" && SHAPES.includes(tool as Shape)}
-                  onClick={() => {
-                    if (!SHAPES.includes(tool as Shape)) pickTool("arrow");
-                    setMenu(menu === "ink" && SHAPES.includes(tool as Shape) ? null : "ink");
-                  }}
+                  pressed={shapeOn}
+                  expanded={shapeOn && shownRow === "ink"}
+                  onClick={() => pressTool("arrow", shapeOn)}
                 />
                 {tools.length > 0 && (
                   <>
@@ -1905,14 +2189,9 @@ export function Board({
                     <ToolButton
                       icon={Type}
                       label={t("tools.text")}
-                      tip={tool === "text" ? `${t("tools.text")} · ${t("textOptions")}` : undefined}
                       pressed={tool === "text"}
-                      expanded={tool === "text" ? menu === "text" : undefined}
-                      onClick={() =>
-                        tool === "text"
-                          ? setMenu(menu === "text" ? null : "text")
-                          : pickTool("text")
-                      }
+                      expanded={tool === "text" ? shownRow === "text" : undefined}
+                      onClick={() => pressTool("text", tool === "text")}
                     />
                   </>
                 )}
@@ -1925,7 +2204,7 @@ export function Board({
                     onClick={() => setMenu(menu === "timer" ? null : "timer")}
                   />
                 )}
-                {upload && (
+                {uploads && (
                   <ToolButton
                     icon={BookOpen}
                     label={t("tools.add")}
@@ -1934,7 +2213,7 @@ export function Board({
                     onClick={() => setMenu(menu === "add" ? null : "add")}
                   />
                 )}
-                <span aria-hidden="true" className="mx-1 h-7 w-px bg-white/20" />
+                <span aria-hidden="true" className="mx-1 h-7 w-px bg-white/20 md:h-5" />
                 {learner ? (
                   <ToolButton
                     icon={Undo2}
@@ -1977,163 +2256,90 @@ export function Board({
             </div>
           </div>
 
-          {/* The bar's menus open under it, in <body>, so no face or video can cover them. */}
-          <MenuLayer at={barEl}>
-            {menu === "timer" && onTimer && (
-              <div
-                role="group"
-                aria-label={t("tools.timer")}
-                className="absolute inset-x-0 top-full mx-auto mt-2 flex w-fit flex-wrap gap-1 rounded-[18px] border border-hairline bg-white p-2 text-sm font-semibold text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)]"
-              >
-                {TIMER_MINUTES.map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => {
-                      onTimer(Date.now() + n * 60_000);
-                      setMenu(null);
-                    }}
-                    className="min-h-11 rounded-[12px] px-3 hover:bg-surface"
+          {/* The chosen tool's options: one row, open until another tool is picked. */}
+          <MenuLayer at={barEl} low>
+            {shownRow === "eraser" && (
+              <OptionRow label={t("eraserSize")}>
+                {ERASER_SIZES.map((r, k) => (
+                  <RowButton
+                    key={r}
+                    label={t(`eraserSizes.${(["small", "medium", "large"] as const)[k]}`)}
+                    pressed={reach === r}
+                    onClick={() => setReach(r)}
                   >
-                    {t("timer.minutes", { n })}
-                  </button>
+                    <span
+                      className="rounded-full border-2 border-navy"
+                      style={{ width: 8 + 5 * k, height: 8 + 5 * k }}
+                    />
+                  </RowButton>
                 ))}
-                {timer && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onTimer(null);
-                      setMenu(null);
-                    }}
-                    className="min-h-11 rounded-[12px] px-3 text-red-700 hover:bg-red-50"
-                  >
-                    {t("timer.stop")}
-                  </button>
-                )}
-              </div>
+              </OptionRow>
             )}
-            {menu === "eraser" && tool === "eraser" && (
-              <div
-                role="group"
-                aria-label={t("eraserSize")}
-                className="absolute inset-x-0 top-full mx-auto mt-2 flex w-fit gap-1 rounded-[18px] border border-hairline bg-white p-2 text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)]"
-              >
-                {ERASER_SIZES.map((r, k) => {
-                  const name = t(`eraserSizes.${(["small", "medium", "large"] as const)[k]}`);
-                  return (
-                    <button
-                      key={r}
-                      type="button"
-                      aria-label={name}
-                      aria-pressed={reach === r}
-                      onClick={() => {
-                        setReach(r);
-                        setMenu(null);
-                      }}
-                      className={`group relative grid h-14 w-16 place-items-center rounded-[12px] ${reach === r ? "bg-surface ring-1 ring-hairline" : "hover:bg-surface"}`}
-                    >
-                      <span
-                        className="rounded-full border-2 border-navy"
-                        style={{ width: r * 1.2 + 6, height: r * 1.2 + 6 }}
-                      />
-                      <IconTip text={name} hidden below />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {menu === "ink" && (isInk(tool) || tool === "highlighter" || tool === "cover") && (
-              <div className="absolute inset-x-0 top-full mx-auto mt-2 w-fit max-w-[calc(100%-1rem)] rounded-[18px] border border-hairline bg-white p-2 text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)]">
-                {(SHAPES.includes(tool as Shape) || penTools.length > 1) && (
-                  <div
-                    role="group"
-                    aria-label={t(SHAPES.includes(tool as Shape) ? "tools.shapes" : "tools.pens")}
-                    className={`justify-center gap-1 ${SHAPES.includes(tool as Shape) ? "grid grid-cols-5" : "flex"} ${isInk(tool) ? "mb-2 border-b border-hairline pb-2" : ""}`}
-                  >
-                    {(SHAPES.includes(tool as Shape) ? SHAPES : penTools).map((s) => {
+            {shownRow === "ink" && (
+              <OptionRow>
+                {(shapeOn || penTools.length > 1) && (
+                  <RowGroup label={t(shapeOn ? "tools.shapes" : "tools.pens")} first>
+                    {(shapeOn ? SHAPES : penTools).map((s) => {
                       const Icon = TOOL_ICONS[s];
                       return (
-                        <button
+                        <RowButton
                           key={s}
-                          type="button"
-                          aria-label={t(`tools.${s}`)}
-                          aria-pressed={tool === s}
-                          onClick={() => {
-                            pickTool(s);
-                            setMenu("ink");
-                          }}
-                          className={`group relative grid size-11 place-items-center rounded-[12px] ${tool === s ? "bg-navy text-white" : "hover:bg-surface"}`}
+                          label={t(`tools.${s}`)}
+                          pressed={tool === s}
+                          tool
+                          onClick={() => pickTool(s)}
                         >
-                          <Icon aria-hidden size={20} />
-                          <IconTip text={t(`tools.${s}`)} hidden below />
-                        </button>
+                          <Icon aria-hidden size={18} />
+                        </RowButton>
                       );
                     })}
-                  </div>
+                  </RowGroup>
                 )}
                 {/* Tape: its colour and width. */}
                 {tool === "cover" && (
-                  <div className="flex items-center gap-2">
-                    <div role="group" aria-label={t("tapeColor")} className="flex gap-1">
-                      {TAPE_COLORS.map((c, k) => {
-                        const name = t(
-                          `tapeColors.${(["green", "yellow", "pink", "blue"] as const)[k]}`,
-                        );
-                        return (
-                          <button
-                            key={c}
-                            type="button"
-                            aria-label={name}
-                            aria-pressed={tape.color === c}
-                            onClick={() => setTape({ ...tape, color: c })}
-                            className={`group relative grid size-11 place-items-center rounded-[12px] ${tape.color === c ? "bg-surface ring-1 ring-hairline" : "hover:bg-surface"}`}
-                          >
-                            <span
-                              className="h-3 w-7 -rotate-12 rounded-[2px]"
-                              style={{ background: c }}
-                            />
-                            <IconTip text={name} hidden below />
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <span aria-hidden="true" className="h-7 w-px bg-hairline" />
-                    <div role="group" aria-label={t("tapeWidth")} className="flex gap-1">
-                      {TAPE_WIDTHS.map((px, k) => {
-                        const name = t(`tapeWidths.${(["thin", "medium", "thick"] as const)[k]}`);
-                        return (
-                          <button
-                            key={px}
-                            type="button"
-                            aria-label={name}
-                            aria-pressed={tape.width === px}
-                            onClick={() => {
-                              setTape({ ...tape, width: px });
-                              setMenu(null);
-                            }}
-                            className={`group relative grid size-11 place-items-center rounded-[12px] ${tape.width === px ? "bg-surface ring-1 ring-hairline" : "hover:bg-surface"}`}
-                          >
-                            <span
-                              className="w-7 rounded-[2px] bg-navy"
-                              style={{ height: px / 5 }}
-                            />
-                            <IconTip text={name} hidden below />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <>
+                    <RowGroup label={t("tapeWidth")}>
+                      {TAPE_WIDTHS.map((px, k) => (
+                        <RowButton
+                          key={px}
+                          label={t(`tapeWidths.${(["thin", "medium", "thick"] as const)[k]}`)}
+                          pressed={tape.width === px}
+                          onClick={() => setTape({ ...tape, width: px })}
+                        >
+                          <span className="w-5 rounded-[2px] bg-navy" style={{ height: px / 5 }} />
+                        </RowButton>
+                      ))}
+                    </RowGroup>
+                    <RowGroup label={t("tapeColor")}>
+                      {TAPE_COLORS.map((c, k) => (
+                        <RowButton
+                          key={c}
+                          label={t(
+                            `tapeColors.${(["green", "yellow", "pink", "blue"] as const)[k]}`,
+                          )}
+                          pressed={tape.color === c}
+                          onClick={() => setTape({ ...tape, color: c })}
+                        >
+                          <span
+                            className="h-2.5 w-5 -rotate-12 rounded-[2px]"
+                            style={{ background: c }}
+                          />
+                        </RowButton>
+                      ))}
+                    </RowGroup>
+                  </>
                 )}
                 {/* The highlighter keeps its own colour and size. */}
                 {isInk(tool) && (
                   <InkOptions
+                    first={!shapeOn && penTools.length < 2}
                     color={color}
                     onColor={setColor}
                     width={width}
                     onWidth={setWidth}
                     paper={paper}
                     shape={
-                      SHAPES.includes(tool as Shape)
+                      shapeOn
                         ? {
                             fill: shapeFill,
                             onFill: setShapeFill,
@@ -2145,15 +2351,47 @@ export function Board({
                     }
                   />
                 )}
-              </div>
+              </OptionRow>
+            )}
+          </MenuLayer>
+          {/* The bar's menus open under it, in <body>, so no face or video can cover them. */}
+          <MenuLayer at={barEl}>
+            {menu === "timer" && onTimer && (
+              <OptionRow label={t("tools.timer")}>
+                {TIMER_MINUTES.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => {
+                      onTimer(Date.now() + n * 60_000);
+                      setMenu(null);
+                    }}
+                    className={`px-2 hover:bg-surface ${ROW_KEY}`}
+                  >
+                    {t("timer.minutes", { n })}
+                  </button>
+                ))}
+                {timer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onTimer(null);
+                      setMenu(null);
+                    }}
+                    className={`px-2 text-red-700 hover:bg-red-50 ${ROW_KEY}`}
+                  >
+                    {t("timer.stop")}
+                  </button>
+                )}
+              </OptionRow>
             )}
             {menu === "add" && (
-              <div className="absolute inset-x-0 top-full mx-auto mt-2 w-56 rounded-[14px] border border-hairline bg-white p-1.5 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
+              <OptionRow label={t("tools.add")}>
                 <FileItem
                   icon={ImagePlus}
                   label={t("tools.image")}
                   accept="image/jpeg,image/png,image/webp"
-                  onFile={pickImage}
+                  onFile={(f) => f?.type.startsWith("image/") && void pickImages([f])}
                 />
                 <FileItem
                   icon={FileText}
@@ -2170,7 +2408,7 @@ export function Board({
                   accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/webm,audio/ogg"
                   onFile={pickAudio}
                 />
-              </div>
+              </OptionRow>
             )}
             {menu === "plan" && (
               <div className="absolute start-2 top-full mt-2 w-64 max-w-[calc(100%-1rem)] rounded-[14px] border border-hairline bg-white p-2 shadow-[0_12px_32px_rgba(27,37,64,.18)]">
@@ -2305,7 +2543,7 @@ export function Board({
         <ToolButton
           icon={Minus}
           label={t("zoomOut")}
-          onClick={() => moveCam(zoomAt(cam, [size.width / 2, size.height / 2], 0.8), true)}
+          onClick={() => moveCam(zoomAt(cam, centreOfView, 0.8), true)}
         />
         <ToolButton
           icon={Maximize}
@@ -2317,7 +2555,7 @@ export function Board({
         <ToolButton
           icon={Plus}
           label={t("zoomIn")}
-          onClick={() => moveCam(zoomAt(cam, [size.width / 2, size.height / 2], 1.25), true)}
+          onClick={() => moveCam(zoomAt(cam, centreOfView, 1.25), true)}
         />
       </div>
 
@@ -2336,7 +2574,7 @@ export function Board({
             icon={ChevronLeft}
             label={t("pagePrev")}
             disabled={pageMenu.index === 0}
-            onClick={() => pageMenu.step(-1)}
+            onClick={() => onStep?.(-1)}
           />
           <ToolButton
             icon={Files}
@@ -2350,7 +2588,7 @@ export function Board({
             icon={ChevronRight}
             label={t("pageNext")}
             disabled={pageMenu.index === pageMenu.count - 1}
-            onClick={() => pageMenu.step(1)}
+            onClick={() => onStep?.(1)}
           />
         </div>
       )}
@@ -2428,10 +2666,10 @@ export function Board({
         <div
           ref={setTextBarBox}
           data-ui
-          className={`absolute z-20 bg-white ${
+          className={`absolute z-20 ${
             narrow
-              ? "inset-x-0 overflow-x-auto border-b border-hairline px-2 py-1.5 shadow-[0_6px_18px_rgba(27,37,64,.12)] [scrollbar-width:none]"
-              : "-translate-x-1/2 rounded-[16px] border border-hairline p-1.5 shadow-[0_1px_3px_rgba(27,37,64,.10),0_16px_40px_rgba(27,37,64,.2)]"
+              ? "inset-x-0 overflow-x-auto border-b border-hairline bg-white px-2 py-1.5 shadow-[0_6px_18px_rgba(27,37,64,.12)] [scrollbar-width:none]"
+              : `-translate-x-1/2 rounded-full p-1.5 ${GLASS}`
           }`}
           style={
             narrow
@@ -2439,16 +2677,16 @@ export function Board({
               : {
                   // Over the text, but whole on the board even at its edge.
                   left: Math.min(
-                    Math.max(textBar.x, textBarBox.width / 2 + 8),
-                    size.width - textBarBox.width / 2 - 8,
+                    Math.max(textBar.x, textBarBox.width / 2 + 16),
+                    size.width - textBarBox.width / 2 - 16,
                   ),
                   top: textBar.y,
                 }
           }
         >
           <TextBar
-            style={noteSel ? styleOf(noteSel) : textStyle}
-            onStyle={(next) => (noteSel ? editNote({ style: next }) : setTextStyle(next))}
+            style={barStyle}
+            onStyle={restyleNote}
             fill={noteSel?.sticky ? noteSel.fill : undefined}
             onFill={
               noteSel?.sticky
@@ -2460,6 +2698,9 @@ export function Board({
             }
             paper={paper}
             rtl={rtl}
+            textRtl={!noteSel ? rtl : typing ? typedRtl : directionOf(noteSel.text) === "rtl"}
+            // Under the text there is nothing to stay off.
+            room={textBar.y > above ? 0 : textBar.y}
             sheet={narrow}
           />
         </div>
@@ -2557,12 +2798,13 @@ export function Board({
           data-ui
           role="dialog"
           aria-label={t("shapeStyle")}
-          className={`absolute z-20 rounded-[18px] border border-hairline bg-white p-2 text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)] ${
+          className={`absolute z-20 flex flex-wrap items-center justify-center gap-1 rounded-[22px] p-1.5 ${GLASS} ${
             narrow ? "inset-x-0 bottom-0 rounded-b-none pb-6" : "w-80"
           }`}
           style={narrow ? undefined : styleSpot(box)}
         >
           <InkOptions
+            first
             color={shapeSel[0].color}
             onColor={(c) => restyle({ color: c })}
             width={PEN_WIDTHS.find((px) => Math.abs(shapeSel[0].size * z - px) < 0.5)}
@@ -2582,7 +2824,7 @@ export function Board({
       <p
         role="status"
         style={{ top: barH + 12 }}
-        className={`pointer-events-none absolute inset-x-0 z-10 mx-auto w-fit rounded-pill bg-navy px-4 py-2 text-sm text-white transition-opacity ${notice ? "opacity-100" : "opacity-0"}`}
+        className={`pointer-events-none absolute inset-x-0 z-20 mx-auto w-fit rounded-pill bg-navy px-4 py-2 text-sm text-white transition-opacity ${notice ? "opacity-100" : "opacity-0"}`}
       >
         {notice}
       </p>
@@ -2594,9 +2836,9 @@ export function Board({
             file={pdf}
             onClose={() => setPdf(null)}
             onError={() => say(t("errors.pdf"))}
-            onAdd={(pages) => {
+            onAdd={(pages, release) => {
               setPdf(null);
-              return addImages(pages);
+              addPictures(pages, release);
             }}
           />
         </div>

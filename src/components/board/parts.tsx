@@ -1,9 +1,11 @@
 "use client";
 
 import { Music, type LucideIcon } from "lucide-react";
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { IconTip } from "@/components/ui/icon-tip";
 import { loadFont } from "./fonts";
+import { ROW_KEY } from "./option-row";
+import { pictureUrl } from "./pictures";
 import {
   cssTransform,
   dashOf,
@@ -21,10 +23,19 @@ import {
   TAPE_OPEN,
   type AudioItem,
   type BoardItem,
+  type ImageItem,
   type Paper,
   type Point,
 } from "@/lib/board/scene";
-import { FONT_FAMILY, letterSpacing, lineHeight, padOf, styleOf, weightOf } from "@/lib/board/text";
+import {
+  FONT_FAMILY,
+  letterSpacing,
+  lineHeight,
+  padOf,
+  styleOf,
+  unitOf,
+  weightOf,
+} from "@/lib/board/text";
 
 /**
  * The board's ink, drawn once per change of the items: a re-render for anything else (the pen's
@@ -38,8 +49,11 @@ export const Ink = memo(function Ink({ items, paper }: { items: BoardItem[]; pap
   );
 });
 
-/** One pen line or shape: its line (maybe dashed), its inside (maybe filled), an arrow's heads. */
-export function InkPath({
+/**
+ * One pen line or shape: its line (maybe dashed), its inside (maybe filled), an arrow's heads.
+ * Drawn once: a new line on a full board draws itself, not the thousands already there.
+ */
+export const InkPath = memo(function InkPath({
   item: i,
   paper,
 }: {
@@ -80,7 +94,7 @@ export function InkPath({
       {head && <path d={head} />}
     </g>
   );
-}
+});
 
 /** The board's pictures and book pages, drawn like the ink: only when the items change. */
 export const Pictures = memo(function Pictures({
@@ -98,12 +112,46 @@ export const Pictures = memo(function Pictures({
         className="absolute overflow-hidden rounded-md bg-white shadow-[0_6px_24px_rgba(27,37,64,.18)]"
         style={{ left: i.x, top: i.y, width: i.w, height: i.h, transform: cssTransform(i) }}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element -- a private file, served by our own route */}
-        <img src={`/api/files/${i.fileId}`} alt={alt} draggable={false} className="size-full" />
+        <Picture item={i} alt={alt} />
       </div>
     ) : null,
   );
 });
+
+/** Tries again after a lost connection, and the wait before each. */
+const PICTURE_TRIES = 4;
+const PICTURE_RETRY_MS = 2000;
+
+/** The picture itself: a soft pulse in its place until it is there, then it fades in. */
+function Picture({ item: { fileId }, alt }: { item: ImageItem; alt: string }) {
+  const [shown, setShown] = useState(false);
+  const [tries, setTries] = useState(0);
+  const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(again.current), []);
+  return (
+    <>
+      {!shown && <span className="absolute inset-0 animate-pulse bg-surface" />}
+      {/* eslint-disable-next-line @next/next/no-img-element -- a private file, served by our own route */}
+      <img
+        key={tries}
+        src={pictureUrl(fileId)}
+        alt={alt}
+        draggable={false}
+        decoding="async"
+        // One the browser already had may be there before React listens.
+        ref={(el) => {
+          if (el?.complete && el.naturalWidth) setShown(true);
+        }}
+        onLoad={() => setShown(true)}
+        onError={() => {
+          if (tries < PICTURE_TRIES)
+            again.current = setTimeout(() => setTries(tries + 1), PICTURE_RETRY_MS * (tries + 1));
+        }}
+        className={`relative size-full transition-opacity duration-300 motion-reduce:transition-none ${shown ? "" : "opacity-0"}`}
+      />
+    </>
+  );
+}
 
 /**
  * The board's listening clips. The teacher's copy tells the class what it does (`onCue`); a
@@ -174,6 +222,14 @@ function Clip({
   );
 }
 
+/**
+ * The navy bar along the top, slim as in GoodNotes but a little taller: 44 px high with 32 px keys for a mouse or a
+ * pen, 36 px keys for a finger on a tablet; a phone keeps its 44 px ones. It sizes every button in
+ * it, so the live room's own controls match the board's tools.
+ */
+export const TOP_BAR =
+  "items-center bg-navy px-2 py-1.5 text-white md:[&_button]:min-h-8 md:[&_button]:min-w-8 md:[&_button]:rounded-lg md:[&_button>svg:first-child]:size-4.5 md:pointer-coarse:[&_button]:min-h-9 md:pointer-coarse:[&_button]:min-w-9";
+
 export function ToolButton({
   icon: Icon,
   label,
@@ -217,7 +273,7 @@ export function ToolButton({
       {dot && (
         <span
           aria-hidden="true"
-          className="absolute bottom-1 size-1.5 rounded-full shadow-[0_0_0_1.5px_#fff]"
+          className="absolute bottom-1 size-1.5 md:bottom-px md:size-1 rounded-full shadow-[0_0_0_1.5px_#fff]"
           style={{ background: dot }}
         />
       )}
@@ -246,7 +302,9 @@ export function FileItem({
   onFile: (file: File | undefined) => void;
 }) {
   return (
-    <label className="flex min-h-touch cursor-pointer items-center gap-2 rounded-lg px-2 text-sm text-navy hover:bg-surface focus-within:bg-surface">
+    <label
+      className={`flex cursor-pointer items-center gap-1.5 px-2 hover:bg-navy/10 focus-within:bg-navy/10 ${ROW_KEY}`}
+    >
       <Icon aria-hidden size={18} />
       {label}
       <input
@@ -275,19 +333,28 @@ function caretRangeAt([x, y]: Point): Range | null {
 export function Note({
   item,
   editing,
-  fresh,
+  blank,
+  rtl,
+  zoom,
   at,
   paper,
+  onType,
   onDone,
 }: {
   item: Extract<BoardItem, { kind: "note" }>;
   /** Text without a sticky note is written on the paper: white on black paper. */
   paper: Paper;
   editing: boolean;
-  /** Select the whole text (a new note's placeholder); otherwise the caret goes to the end. */
-  fresh: boolean;
+  /** Open it empty: a new note's "New note" goes as soon as it is pressed. */
+  blank: boolean;
+  /** While typing: the text runs from the right (an empty box has no letter to tell). */
+  rtl: boolean;
+  /** The board's zoom: the line around an open box is as thick on screen at any. */
+  zoom: number;
   /** The press that opened it (on screen): the caret goes there. */
   at?: Point | null;
+  /** The text so far, as it is typed. */
+  onType: (text: string) => void;
   onDone: (text: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -298,17 +365,17 @@ export function Note({
     // pointerdown that made or opened this note, and would take the focus straight back.
     const id = requestAnimationFrame(() => {
       el.focus();
-      let range = !fresh && at ? caretRangeAt(at) : null;
+      let range = at ? caretRangeAt(at) : null;
       if (!range || !el.contains(range.startContainer)) {
         range = document.createRange();
         range.selectNodeContents(el);
-        if (!fresh) range.collapse(false);
+        range.collapse(false);
       }
       getSelection()?.removeAllRanges();
       getSelection()?.addRange(range);
     });
     return () => cancelAnimationFrame(id);
-  }, [editing, fresh, at]);
+  }, [editing, at]);
   const s = styleOf(item);
   const pad = padOf(item);
   useEffect(() => void loadFont(s.font), [s.font]);
@@ -320,17 +387,16 @@ export function Note({
       ref={ref}
       data-id={item.id}
       data-note
-      dir="auto"
+      dir={editing ? (rtl ? "rtl" : "ltr") : "auto"}
       // plaintext-only: Enter is a new line, and pasted text comes without its formatting.
       contentEditable={editing ? "plaintext-only" : false}
       suppressContentEditableWarning
+      onInput={(e) => editing && onType(e.currentTarget.innerText)}
       onBlur={(e) => editing && onDone(e.currentTarget.innerText)}
       onKeyDown={(e) => {
         if (e.key === "Escape") e.currentTarget.blur();
       }}
-      className={`absolute outline-none ${item.sticky ? "rounded-md shadow-[0_6px_18px_rgba(27,37,64,.16)]" : ""} ${
-        editing ? "cursor-text ring-4 ring-teal/40 select-text" : ""
-      }`}
+      className={`absolute outline-none ${editing ? "cursor-text select-text" : ""}`}
       style={{
         left: item.x,
         top: item.y,
@@ -338,6 +404,14 @@ export function Note({
         width: item.style && !item.sticky && !item.w ? "max-content" : noteWidth(item),
         minHeight: item.sticky ? noteHeight(item) : undefined,
         padding: pad,
+        borderRadius: item.sticky ? 6 * unitOf(item) : undefined,
+        boxShadow:
+          [
+            editing && `0 0 0 ${2 / zoom}px var(--color-teal)`,
+            item.sticky && `0 ${6 * unitOf(item)}px ${18 * unitOf(item)}px rgba(27,37,64,.16)`,
+          ]
+            .filter(Boolean)
+            .join(", ") || undefined,
         background: item.sticky ? item.fill : undefined,
         fontFamily: FONT_FAMILY[s.font] ?? "var(--font-sans)",
         fontSize: s.size,
@@ -353,7 +427,7 @@ export function Note({
         transform: cssTransform(item),
       }}
     >
-      {item.text}
+      {editing && blank ? "" : item.text}
     </div>
   );
 }

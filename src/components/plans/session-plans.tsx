@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState, type ReactNode } from "react";
 import { buttonClass } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { stamp } from "@/lib/board/draft";
 import { MAX_PAGES, type BoardDoc, type Page } from "@/lib/board/scene";
 import { createAction, planPagesAction, savePlanAction } from "@/server/plans/actions";
 import { LabelDialog } from "./label-dialog";
@@ -145,7 +146,7 @@ export function useSaveToPlan(doc: BoardDoc, plan: SourcePlan | null) {
             type="button"
             onClick={async () => {
               setAsking(false);
-              const r = await savePlanAction(plan.id, doc).catch(() => null);
+              const r = await savePlanAction(plan.id, stamp(doc)).catch(() => null);
               setNote(r?.ok ? "saved" : "failed");
             }}
             className="block w-full rounded-xl p-3 text-start hover:bg-surface"
@@ -175,7 +176,7 @@ export function useSaveToPlan(doc: BoardDoc, plan: SourcePlan | null) {
           initial={{ name: plan?.name ?? "", color: "teal" }}
           submit={() => t("save")}
           onSubmit={async (_, label) => {
-            const r = await createAction("plan", plan?.folderId ?? null, label, doc);
+            const r = await createAction("plan", plan?.folderId ?? null, label, stamp(doc));
             if (!r.ok) return r.error;
             setNaming(false);
             setNote("saved");

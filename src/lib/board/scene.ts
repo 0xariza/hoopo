@@ -70,10 +70,12 @@ export const shapeItem = z.object({
 
 /** A text box's look (2026-12-07), for the whole box; see text.ts. */
 export const FONTS = ["sans", "serif", "display", "hand"] as const;
-export const ALIGNS = ["start", "center", "end"] as const;
+/** left, center and right are what the teacher picks; start (a new text) follows its language. */
+export const ALIGNS = ["start", "center", "end", "left", "right"] as const;
 export const SPACINGS = ["tight", "normal", "wide"] as const;
-export const MIN_TEXT = 16;
-export const MAX_TEXT = 120;
+/** Text sizes are kept in board units: a size on screen, divided by the zoom it was picked at. */
+export const MIN_TEXT = 1;
+export const MAX_TEXT = 4000;
 export const textStyle = z.object({
   font: z.enum(FONTS),
   size: z.number().finite().min(MIN_TEXT).max(MAX_TEXT),
@@ -99,7 +101,9 @@ export const noteItem = z.object({
   /** None: the look notes had before text styles. */
   style: textStyle.optional(),
   /** The box's width, when the teacher set one: the text wraps inside it. */
-  w: z.number().finite().min(40).max(1e5).optional(),
+  w: z.number().finite().min(1).max(1e5).optional(),
+  /** A sticky note's size against the usual one, for the zoom it was made at. */
+  unit: z.number().finite().min(0.01).max(100).optional(),
   ...transform,
 });
 
@@ -166,7 +170,12 @@ export const boardPage = z.object({
 
 /** A session's board: its pages, in the lesson's order, like a notebook (2026-12-07). */
 export const boardDoc = z
-  .object({ v: z.literal(2), pages: z.array(boardPage).min(1).max(MAX_PAGES) })
+  .object({
+    v: z.literal(2),
+    /** Which version this is, new with every change (see draft.ts). */
+    rev: itemId.optional(),
+    pages: z.array(boardPage).min(1).max(MAX_PAGES),
+  })
   .refine((b) => new Set(b.pages.map((p) => p.id)).size === b.pages.length, "page ids repeat");
 
 /** A board as stored: one saved before pages existed opens as a single page. */
@@ -193,6 +202,7 @@ export type ShapeDash = (typeof DASHES)[number];
 export type TextStyle = z.infer<typeof textStyle>;
 export type NoteItem = z.infer<typeof noteItem>;
 export type AudioItem = z.infer<typeof audioItem>;
+export type ImageItem = z.infer<typeof imageItem>;
 
 /** Tape: its colours (green, yellow, pink, blue), widths on screen, and how much shows when open. */
 export const TAPE_COLORS = ["#3fbf7f", "#f2b544", "#f07ca8", "#5b9ef0"] as const;

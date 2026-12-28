@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { clampPan, clampZoom, gridTileSize, pictureSize, videoFit } from "../video-grid";
+import {
+  clampPan,
+  clampZoom,
+  columnFaceHeight,
+  gridTileSize,
+  pictureSize,
+  videoFit,
+} from "../video-grid";
 
 describe("gridTileSize", () => {
   it("gives one tile the biggest 16:9 that fits", () => {
@@ -19,6 +26,25 @@ describe("gridTileSize", () => {
 
   it("is zero before the box is measured", () => {
     expect(gridTileSize({ width: 0, height: 0 }, 3, 12)).toEqual({ width: 0, height: 0 });
+  });
+});
+
+describe("columnFaceHeight", () => {
+  it("keeps the full height while the faces fit", () => {
+    expect(columnFaceHeight(700, 2, 130, 8)).toBe(130);
+    expect(columnFaceHeight(698, 5, 130, 8)).toBe(130);
+  });
+
+  it("shrinks them so a full class still fits in the column", () => {
+    for (const count of [5, 6, 9]) {
+      const h = columnFaceHeight(600, count, 130, 8);
+      expect(h).toBeLessThan(130);
+      expect(8 + count * (h + 8)).toBeLessThanOrEqual(600);
+    }
+  });
+
+  it("is the full height before the box is measured", () => {
+    expect(columnFaceHeight(0, 6, 130, 8)).toBe(130);
   });
 });
 

@@ -82,7 +82,7 @@ export function SignalButton({
               setOpen(false);
               onAudioOnly(!audioOnly);
             }}
-            className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-sm hover:bg-surface"
+            className="flex min-h-11! w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-sm hover:bg-surface"
           >
             {audioOnly ? <Video aria-hidden size={18} /> : <AudioLines aria-hidden size={18} />}
             {audioOnly ? t("controls.showVideo") : t("controls.audioOnly")}

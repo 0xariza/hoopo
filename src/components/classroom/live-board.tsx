@@ -1,12 +1,12 @@
 "use client";
 
 import {
-  useDataChannel,
   useLocalParticipant,
   useParticipantAttributes,
   useParticipants,
   useRoomContext,
 } from "@livekit/components-react";
+import { RoomEvent, type RemoteParticipant } from "livekit-client";
 import { Files, PencilLine } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -14,9 +14,12 @@ import { createPortal } from "react-dom";
 import { Board } from "@/components/board/board";
 import { boardPdf } from "@/components/board/export";
 import { PagedBoard } from "@/components/board/pages";
+import { TOP_BAR } from "@/components/board/parts";
 import { usePlanPicker, useSaveToPlan } from "@/components/plans/session-plans";
-import { boardUploader, useBoardSave } from "@/components/board/use-board";
+import { SaveNotes } from "@/components/board/save-notes";
+import { boardUploader, newestBoard, useBoardSave } from "@/components/board/use-board";
 import type { Box } from "@/lib/board/geometry";
+import { gestureFeed, gestureMessage, gestureSender, type Gesture } from "@/lib/board/gesture";
 import {
   applyOps,
   boardMessage,
@@ -41,15 +44,49 @@ import type { ClassroomInfo } from "./types";
 const TOPIC = "board";
 const VIEW_TOPIC = "board-view";
 const LASER_TOPIC = "board-laser";
+const GESTURE_TOPIC = "board-gesture";
+/** The last view goes once more after this long: on the lossy channel it may have been lost. */
+const VIEW_AGAIN_MS = 500;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+
+/**
+ * Messages where only the newest counts, over the fast, lossy channel; sent as they are, not with
+ * LiveKit's `useDataChannel`, which draws the whole room again for each one.
+ */
+function useLossy(topic: string, onText: (text: string, from: RemoteParticipant) => void) {
+  const room = useRoomContext();
+  const handler = useRef(onText);
+  useEffect(() => {
+    handler.current = onText;
+  });
+  useEffect(() => {
+    const got = (data: Uint8Array, from?: RemoteParticipant, _kind?: unknown, on?: string) => {
+      if (on === topic && from) handler.current(decoder.decode(data), from);
+    };
+    room.on(RoomEvent.DataReceived, got);
+    return () => void room.off(RoomEvent.DataReceived, got);
+  }, [room, topic]);
+  return useCallback(
+    (msg: unknown) =>
+      void room.localParticipant
+        .publishData(encoder.encode(JSON.stringify(msg)), { topic, reliable: false })
+        .catch(() => {}),
+    [room, topic],
+  );
+}
+
+/** The pictures on the page after page `k`. */
+const picturesAfter = (d: BoardDoc, k: number) =>
+  d.pages[k + 1]?.items.flatMap((i) => (i.kind === "image" ? [i.fileId] : []));
 
 /**
  * The class board in the live room (PLAN M13). The teacher's attributes say whether it is open,
  * whether learners follow the teacher's view, and whether they may write. The teacher's browser
  * holds the board: it saves it and, after each change, sends everyone only what changed (see
- * live.ts); learners ask for the whole board when it opens or when they missed a change, and send
- * the teacher what they add or take back.
+ * live.ts), and while the teacher draws, drags or types, what they are doing (see gesture.ts);
+ * learners ask for the whole board when it opens or when they missed a change, and send the
+ * teacher what they add or take back.
  */
 export function useClassBoard(info: ClassroomInfo) {
   const t = useTranslations("Board");
@@ -72,12 +109,19 @@ export function useClassBoard(info: ClassroomInfo) {
   const timer = Number(attrs.timer) || null;
 
   // Teacher: the whole board and the page they are on. Learner: only the page the teacher is on.
-  const [doc, setDoc] = useState<BoardDoc | null>(info.board?.doc ?? null);
+  const initial = info.board?.doc ?? null;
+  const [doc, setDoc] = useState(() => newestBoard(info.sessionId, initial));
   const [pageId, setPageId] = useState(doc?.pages[0].id ?? "");
   const [page, setPage] = useState<Page | null>(null);
   const [view, setView] = useState<Box | null>(null);
   const [cue, setCue] = useState<Cue | null>(null);
-  const { status, save, retry } = useBoardSave(info.sessionId);
+  const restore = useRef<(kept: BoardDoc) => void>(() => {});
+  const saving = useBoardSave({
+    id: teacherSide && tid ? info.sessionId : null,
+    initial,
+    onRestore: (kept) => restore.current(kept),
+  });
+  const { status, save, retry } = saving;
   // The stream handler outlives renders: it reads the latest state from here.
   const latest = useRef({ doc, pageId, open });
   useEffect(() => {
@@ -89,8 +133,58 @@ export function useClassBoard(info: ClassroomInfo) {
   // change number they have, null while they wait for the whole board.
   const authors = useRef(new Map<string, string>());
   const have = useRef<number | null>(null);
-  // Learner: the page the numbered changes are for.
-  const seen = useRef("");
+  // Learner: the page the numbered changes are for, as it is now.
+  const seen = useRef<Page | null>(null);
+
+  // What the teacher is doing right now: sent as it happens, shown on the learners' boards.
+  const [feed] = useState(gestureFeed);
+  const sendGesture = useLossy(GESTURE_TOPIC, (text, from) => {
+    if (teacherSide || from.identity !== tid || !seen.current || have.current === null) return;
+    const msg = parseMessage(gestureMessage, text);
+    if (msg?.page === seen.current.id)
+      feed.take(msg, { seq: have.current, items: seen.current.items });
+  });
+  const sender = useRef<ReturnType<typeof gestureSender> | null>(null);
+  // A gesture just finished, for the change that comes with it to name.
+  const finished = useRef<string | null>(null);
+  useEffect(() => {
+    const s = gestureSender(() => {
+      const { doc: d, pageId: id, open: isOpen } = latest.current;
+      const p = isOpen && d?.pages.find((q) => q.id === id);
+      return p ? { id, seq: seq.current, items: p.items } : null;
+    }, sendGesture);
+    sender.current = s;
+    return () => void s.end();
+  }, [sendGesture]);
+  const showGesture = useCallback(
+    (gesture: Gesture | null) => {
+      if (gesture) return sender.current?.show(gesture);
+      const g = sender.current?.end();
+      if (!g) return;
+      finished.current = g;
+      const { pageId: id } = latest.current;
+      // Its change, if there is one, is made before this runs; otherwise learners drop it.
+      queueMicrotask(() => {
+        if (finished.current !== g) return;
+        finished.current = null;
+        sendGesture({ t: "off", g, page: id });
+      });
+    },
+    [sendGesture],
+  );
+  const takeFinished = () => {
+    const g = finished.current ?? undefined;
+    finished.current = null;
+    return g;
+  };
+
+  // The part of the board the teacher sees, for everyone to follow.
+  const lastView = useRef<Box | null>(null);
+  const sendView = useLossy(VIEW_TOPIC, (text, from) => {
+    if (teacherSide || from.identity !== tid) return;
+    const box = parseMessage(viewBox, text);
+    if (box) setView(box);
+  });
 
   const send = useCallback(
     (msg: BoardMessage, to?: string[]) =>
@@ -110,6 +204,8 @@ export function useClassBoard(info: ClassroomInfo) {
           t: "scene",
           seq: seq.current,
           page: { ...p, name: p.name ?? t("pages.pageN", { n: k + 1 }) },
+          next: picturesAfter(d, k),
+          ends: takeFinished(),
         },
         to,
       );
@@ -136,11 +232,20 @@ export function useClassBoard(info: ClassroomInfo) {
           : null;
       if (ops && !ops.put.length && !ops.del.length) return;
       seq.current += 1;
-      if (ops) send({ t: "ops", seq: seq.current, page: id, ...ops });
+      if (ops) send({ t: "ops", seq: seq.current, page: id, ...ops, ends: takeFinished() });
       else pageScene(next, id);
     },
     [save, send, pageScene],
   );
+  useEffect(() => {
+    restore.current = (kept) => {
+      if (!kept.pages.some((p) => p.id === latest.current.pageId)) {
+        latest.current.pageId = kept.pages[0].id;
+        setPageId(kept.pages[0].id);
+      }
+      apply(kept);
+    };
+  }, [apply]);
   /** The teacher turns to another page: learners get it whole. */
   const goToPage = useCallback(
     (id: string) => {
@@ -163,25 +268,36 @@ export function useClassBoard(info: ClassroomInfo) {
       if (!teacherSide) {
         if (from.identity !== tid) return;
         if (msg.t === "scene") {
+          // Another page, or changes were missed: what this page shows is up to date.
+          if (have.current === null || seen.current?.id !== msg.page.id) feed.clear();
           have.current = msg.seq;
-          seen.current = msg.page.id;
+          seen.current = msg.page;
           setPage(msg.page);
+          if (msg.ends) feed.end(msg.ends);
+          msg.next?.forEach((id) => void (new Image().src = `/api/files/${id}`));
         } else if (msg.t === "ops") {
-          if (have.current !== null && msg.seq === have.current + 1 && msg.page === seen.current) {
+          const p = seen.current;
+          if (have.current !== null && msg.seq === have.current + 1 && msg.page === p?.id) {
             have.current = msg.seq;
-            setPage((p) => p && { ...p, items: applyOps(p.items, msg) });
+            seen.current = { ...p, items: applyOps(p.items, msg) };
+            setPage(seen.current);
+            if (msg.ends) feed.end(msg.ends);
           } else if (have.current !== null) {
             // A change went missing: wait for the whole board, asked for once.
             have.current = null;
             send({ t: "hello" }, [tid]);
           }
-        } else if (msg.t === "cue" && msg.page === seen.current) {
+        } else if (msg.t === "cue" && msg.page === seen.current?.id) {
           setCue({ id: msg.id, playing: msg.playing, time: msg.time });
         }
         return;
       }
       if (from.identity === tid || !now || !isOpen) return;
-      if (msg.t === "hello") return pageScene(now, at, [from.identity]);
+      if (msg.t === "hello") {
+        pageScene(now, at, [from.identity]);
+        if (lastView.current) sendView(lastView.current);
+        return;
+      }
       if (msg.t !== "add" && msg.t !== "del") return;
       // What learners write goes to the page they saw it on, if it is still there.
       const target = now.pages.find((p) => p.id === msg.page);
@@ -194,7 +310,7 @@ export function useClassBoard(info: ClassroomInfo) {
         });
     });
     return () => room.unregisterTextStreamHandler(TOPIC);
-  }, [room, tid, teacherSide, send, apply, pageScene, mayWrite]);
+  }, [room, tid, teacherSide, send, apply, pageScene, mayWrite, feed, sendView]);
 
   // A learner asks for the board each time it opens.
   useEffect(() => {
@@ -207,10 +323,10 @@ export function useClassBoard(info: ClassroomInfo) {
   // Everyone's dot but your own: the teacher's, and those of learners while they may write.
   const [lasers, setLasers] = useState<Record<string, Point>>({});
   const laserOff = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const { send: sendLaserRaw } = useDataChannel(LASER_TOPIC, (msg) => {
-    const who = msg.from?.identity;
-    if (!who || (who !== tid && !mayWrite(who))) return;
-    const pts = parseMessage(laserTrail, decoder.decode(msg.payload));
+  const sendDot = useLossy(LASER_TOPIC, (text, from) => {
+    const who = from.identity;
+    if (who !== tid && !mayWrite(who)) return;
+    const pts = parseMessage(laserTrail, text);
     if (!pts) return;
     const drop = () =>
       setLasers((l) => {
@@ -229,32 +345,24 @@ export function useClassBoard(info: ClassroomInfo) {
     return () => timers.forEach(clearTimeout);
   }, []);
   const laser = Object.values(lasers);
-  const lastView = useRef<Box | null>(null);
-  const { send: sendView } = useDataChannel(VIEW_TOPIC, (msg) => {
-    if (teacherSide || msg.from?.identity !== tid) return;
-    const box = parseMessage(viewBox, decoder.decode(msg.payload));
-    if (box) setView(box);
-  });
-  // LiveKit's send functions change with each send (it tracks "sending" in state): kept here, so
-  // that sending the view doesn't re-run the effects that send it, which looped without end.
-  const channels = useRef({ laser: sendLaserRaw, view: sendView });
-  useEffect(() => {
-    channels.current = { laser: sendLaserRaw, view: sendView };
-  });
-  const sendLaser = useCallback((pts: Point[]) => {
-    if (latest.current.open)
-      channels.current
-        .laser(encoder.encode(JSON.stringify(pts)), { reliable: false })
-        .catch(() => {});
-  }, []);
-
-  const shareView = useCallback((box: Box) => {
-    lastView.current = box;
-    if (latest.current.open)
-      channels.current
-        .view(encoder.encode(JSON.stringify(box)), { reliable: false })
-        .catch(() => {});
-  }, []);
+  const sendLaser = useCallback(
+    (pts: Point[]) => {
+      if (latest.current.open) sendDot(pts);
+    },
+    [sendDot],
+  );
+  const viewAgain = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const shareView = useCallback(
+    (box: Box) => {
+      lastView.current = box;
+      clearTimeout(viewAgain.current);
+      if (!latest.current.open) return;
+      sendView(box);
+      viewAgain.current = setTimeout(() => sendView(box), VIEW_AGAIN_MS);
+    },
+    [sendView],
+  );
+  useEffect(() => () => clearTimeout(viewAgain.current), []);
   // Opening the board brings everyone to where the teacher is now.
   useEffect(() => {
     if (teacherSide && open && lastView.current) shareView(lastView.current);
@@ -290,10 +398,10 @@ export function useClassBoard(info: ClassroomInfo) {
   const downloadPdf = () =>
     page &&
     boardPdf([page])
-      .then((file) => {
-        if (!file) return;
+      .then((made) => {
+        if (!made) return;
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(file);
+        a.href = URL.createObjectURL(made.file);
         a.download = "board.pdf";
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
@@ -324,6 +432,7 @@ export function useClassBoard(info: ClassroomInfo) {
             onSavePlan={savePlan.open}
             upload={boardUploader(info.sessionId)}
             onView={shareView}
+            onGesture={showGesture}
             onLaser={sendLaser}
             laser={laser}
             timer={timer}
@@ -331,12 +440,13 @@ export function useClassBoard(info: ClassroomInfo) {
             onCue={(c: Cue) => send({ t: "cue", page: pageId, ...c })}
             className={shape}
           >
-            {status === "error" && (
+            <SaveNotes board={saving} />
+            {(status === "error" || status === "kept") && (
               <p
-                role="alert"
-                className="flex min-h-11 items-center gap-2 rounded-[12px] border border-red-200 bg-red-50 px-3 text-sm font-semibold text-red-700 shadow-[0_6px_18px_rgba(27,37,64,.12)]"
+                role={status === "error" ? "alert" : "status"}
+                className={`flex min-h-11 items-center gap-2 rounded-[12px] border px-3 text-sm font-semibold shadow-[0_6px_18px_rgba(27,37,64,.12)] ${status === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-hairline bg-white text-navy"}`}
               >
-                {t("live.saveFailed")}
+                {t(status === "error" ? "live.saveFailed" : "live.kept")}
                 <button type="button" onClick={retry} className="underline">
                   {t("retry")}
                 </button>
@@ -362,6 +472,7 @@ export function useClassBoard(info: ClassroomInfo) {
             if (tid) send({ t: "del", page: page.id, id }, [tid]);
           }}
           follow={view}
+          gestures={feed}
           onLaser={write ? sendLaser : undefined}
           noExport
           laser={laser}
@@ -375,7 +486,7 @@ export function useClassBoard(info: ClassroomInfo) {
               <p
                 dir="auto"
                 // A phone has no room for the page's name or the pill; the unlocked tools say it already.
-                className="flex min-h-11 max-w-60 items-center gap-2 px-2 text-sm font-semibold @max-[40rem]:hidden"
+                className="flex max-w-60 items-center gap-2 px-2 text-sm font-semibold @max-[40rem]:hidden"
               >
                 <Files aria-hidden size={18} className="shrink-0" />
                 <span className="truncate">{page.name}</span>
@@ -383,7 +494,7 @@ export function useClassBoard(info: ClassroomInfo) {
               {write && (
                 <p
                   title={t("live.youCanWrite")}
-                  className="flex min-h-8 items-center gap-1.5 rounded-pill bg-teal-soft px-3 text-sm font-semibold whitespace-nowrap text-teal @max-[40rem]:hidden"
+                  className="flex min-h-7 items-center gap-1.5 rounded-pill bg-teal-soft px-3 text-sm font-semibold whitespace-nowrap text-teal @max-[40rem]:hidden"
                 >
                   <PencilLine aria-hidden size={14} />
                   {t("live.youCanWrite")}
@@ -400,7 +511,7 @@ export function useClassBoard(info: ClassroomInfo) {
           {/* No board yet, so no board bar: the room's controls still need one. */}
           {bar?.to &&
             createPortal(
-              <div className="flex items-center gap-1 bg-navy px-2 py-1.5 text-white">
+              <div className={`flex gap-1 ${TOP_BAR}`}>
                 {bar.lead}
                 <span className="flex-1" />
                 {bar.trail}

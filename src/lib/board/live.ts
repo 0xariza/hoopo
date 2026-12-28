@@ -5,18 +5,28 @@ import { boardItem, boardPage, itemId, learnerItem, MAX_ITEMS, type BoardItem } 
  * What travels on the room's "board" text streams. Learners see the page the teacher is on: the
  * teacher sends that whole page when a learner asks for it ("hello"), when they turn to another
  * page and when its frames or name change; otherwise only the items that changed ("ops"),
- * numbered, so a learner who missed one asks for the whole page again. A learner, when allowed,
+ * numbered, so a learner who missed one asks for the whole page again. A change that finishes what
+ * learners saw happening names it (`ends`, see gesture.ts). A learner, when allowed,
  * sends what they add to the page they see and takes back their own last item. Anyone in the
  * room can send anything, so every message is checked, and only the teacher's pages are shown.
  */
 export const boardMessage = z.discriminatedUnion("t", [
-  z.object({ t: z.literal("scene"), seq: z.number().int().nonnegative(), page: boardPage }),
+  z.object({
+    t: z.literal("scene"),
+    seq: z.number().int().nonnegative(),
+    page: boardPage,
+    /** The next page's pictures, so they are there when the teacher turns to it. */
+    next: z.array(z.uuid()).max(MAX_ITEMS).optional(),
+    ends: itemId.optional(),
+  }),
   z.object({
     t: z.literal("ops"),
     seq: z.number().int().positive(),
     page: itemId,
     put: z.array(boardItem).max(MAX_ITEMS),
     del: z.array(itemId).max(MAX_ITEMS),
+    at: z.array(z.number().int().nonnegative()).max(MAX_ITEMS).optional(),
+    ends: itemId.optional(),
   }),
   z.object({ t: z.literal("hello") }),
   z.object({ t: z.literal("add"), page: itemId, item: learnerItem }),
@@ -34,16 +44,23 @@ export type BoardMessage = z.infer<typeof boardMessage>;
 /** Where a listening clip is, and whether it plays. */
 export type Cue = { id: string; playing: boolean; time: number };
 
-/** The items that changed: new or changed ones (`put`) and removed ones (`del`). */
-export type Ops = { put: BoardItem[]; del: string[] };
+/**
+ * The items that changed: new or changed ones (`put`) and removed ones (`del`). `at`: the place of
+ * each `put` item on the page, when the new ones don't all go on top (what an eraser left).
+ */
+export type Ops = { put: BoardItem[]; del: string[]; at?: number[] };
 
-/** Removed items go, changed ones are replaced in place, new ones go on top. */
+/** Removed items go, changed ones are replaced in place, new ones go on top or to their place. */
 export function applyOps(items: BoardItem[], ops: Ops): BoardItem[] {
   const gone = new Set(ops.del);
   const put = new Map(ops.put.map((i) => [i.id, i]));
   const out = items.filter((i) => !gone.has(i.id)).map((i) => put.get(i.id) ?? i);
   const have = new Set(out.map((i) => i.id));
-  return [...out, ...ops.put.filter((i) => !have.has(i.id))];
+  if (!ops.at) return [...out, ...ops.put.filter((i) => !have.has(i.id))];
+  ops.put.forEach((i, k) => {
+    if (!have.has(i.id)) out.splice(ops.at![k] ?? out.length, 0, i);
+  });
+  return out;
 }
 
 /**
@@ -53,12 +70,20 @@ export function applyOps(items: BoardItem[], ops: Ops): BoardItem[] {
 export function diffItems(prev: BoardItem[], next: BoardItem[]): Ops | null {
   const nextIds = new Set(next.map((i) => i.id));
   const prevById = new Map(prev.map((i) => [i.id, i]));
-  const ops = {
+  const ops: Ops = {
     put: next.filter((i) => prevById.get(i.id) !== i),
     del: prev.filter((i) => !nextIds.has(i.id)).map((i) => i.id),
   };
-  const out = applyOps(prev, ops);
-  return out.length === next.length && out.every((i, k) => i.id === next[k].id) ? ops : null;
+  const right = (o: Ops) => {
+    const out = applyOps(prev, o);
+    return out.length === next.length && out.every((i, k) => i.id === next[k].id);
+  };
+  if (right(ops)) return ops;
+  const placed = {
+    ...ops,
+    at: next.flatMap((i, k) => (prevById.get(i.id) !== i ? [k] : [])),
+  };
+  return right(placed) ? placed : null;
 }
 
 /**

@@ -36,6 +36,7 @@ import {
   ScreenShare,
   MessageCircle,
   Minimize2,
+  MonitorPlay,
   MonitorUp,
   Pin,
   PanelRight,
@@ -95,7 +96,7 @@ const SHARE_OPTIONS: ScreenShareCaptureOptions = {
 };
 
 type PanelName = "people" | "chat" | "visitor" | null;
-type View = "grid" | "speaker" | "board";
+type View = "grid" | "speaker";
 
 /** The live room (design: Hoopo dark room). Rendered inside <LiveKitRoom>. */
 export function Room({
@@ -136,11 +137,9 @@ export function Room({
   const [endFailed, setEndFailed] = useState(false);
   const [audioOnly, setAudioOnly] = useState(startAudioOnly);
   const [pinned, setPinned] = useState<string | null>(null);
-  // Desktop only: everyone equal, the speaker big, or (while it is open) the board. The faces stand
+  // Desktop only, while the board is closed: everyone equal, or the speaker big. The faces stand
   // in a column beside the big one (design: canvas “Hoopo — Live class”).
   const [view, setView] = useState<View>("speaker");
-  // The class view to go back to from the board (grid or speaker).
-  const [classView, setClassView] = useState<View>("speaker");
   // A phone's class view: everyone in a grid (its default) or the speaker big with the faces below.
   const [phoneSpeaker, setPhoneSpeaker] = useState(false);
   // The room's top bar, which the board's own bar joins.
@@ -161,11 +160,10 @@ export function Room({
   // A class session's teacher may end it for everyone (not a level check: that has no board).
   const canEnd = teacher && info.moderation && !!info.board;
   const board = useClassBoard(info);
-  // Showing the board opens the Board layout; closing it goes back to the grid.
+  // Closing the board also ends its full screen on a phone.
   const [boardWas, setBoardWas] = useState(false);
   if (board.open !== boardWas) {
     setBoardWas(board.open);
-    setView(board.open ? "board" : classView);
     if (!board.open) setBoardFull(false);
   }
   const [full, setFull] = useState(false);
@@ -352,9 +350,10 @@ export function Room({
   const speaker = others.find((tr) => tr.participant.identity === speakerId);
   // A shared screen takes the board's place; the teacher may go back to the board meanwhile.
   const shareShown = share && !(board.open && hiddenShare === keyOf(share)) ? share : undefined;
-  const boardShown =
-    board.open && !pinnedTrack && !shareShown && !presenting && (view === "board" || !teacher);
-  const gridView = !narrow && view === "grid" && !pinnedTrack && !shareShown && !presenting;
+  // An open board is what everyone sees, the teacher too: nobody is left on it alone.
+  const boardShown = board.open && !pinnedTrack && !shareShown && !presenting;
+  const gridView =
+    !narrow && view === "grid" && !boardShown && !pinnedTrack && !shareShown && !presenting;
   // While you present a whole screen or tab, the big spot holds the "presenting" card instead.
   // A phone without the board or a screen is Meet's grid: everyone else fills it, you float on top.
   const phoneGrid =
@@ -379,15 +378,18 @@ export function Room({
   const byId = new Map(cams.map((tr) => [tr.participant.identity, tr]));
   const leadTrack = teacher ? undefined : others.find((tr) => isTeacher(tr.participant));
   const columnTile = (w: number) => ((w - 16) * 9) / 16 + 8;
-  const places = gridView
-    ? 12
-    : phoneGrid
-      ? 6
-      : narrow
-        ? teacher
-          ? Math.floor((faceSize.width + 8) / 72) || 4
-          : 7
-        : Math.floor((faceSize.height + 8) / columnTile(faceSize.width || 168)) || 4;
+  // On a wide screen the faces over the board are a column that shrinks to fit, so everyone shows.
+  const faceColumn = boardShown && !gridView && !narrow && !landscapePhone;
+  const places =
+    gridView || faceColumn
+      ? 12
+      : phoneGrid
+        ? 6
+        : narrow
+          ? teacher
+            ? Math.floor((faceSize.width + 8) / 72) || 4
+            : 7
+          : Math.floor((faceSize.height + 8) / columnTile(faceSize.width || 168)) || 4;
   const faceIds = useFaceSlots(
     cams.map((tr) => tr.participant.identity),
     // The last place says "+N" when there are more people than places.
@@ -488,7 +490,7 @@ export function Room({
   // board gets it back from here.
   const shareChip = share ? (
     shareShown ? (
-      <p className="flex min-h-9 items-center gap-1.5 rounded-pill bg-white/10 px-3 text-sm font-semibold whitespace-nowrap">
+      <p className="flex min-h-7 items-center gap-1.5 rounded-pill bg-white/10 px-3 text-sm font-semibold whitespace-nowrap">
         <MonitorUp aria-hidden size={16} />
         {t("stage.screen", { name: nameOf(share.participant) })}
       </p>
@@ -554,26 +556,24 @@ export function Room({
           onClick={() => {
             if (narrow) return setPhoneSpeaker(name === "speaker");
             setView(name);
-            setClassView(name);
           }}
         />
       ))}
     </div>
   );
-  // Class | Board: the board and everything about it lives in board view only. Learners see the
-  // switch while the board is open; the teacher always, and "Board" opens it for everyone.
+  // Class | Board: the board and everything about it lives in board view only. The teacher's switch
+  // opens and closes the board for everyone.
   const onBoard = boardShown;
   const toBoard = () => {
     if (!board.open) board.toggle();
     setPinned(null);
     if (share) setHiddenShare(keyOf(share));
-    setView("board");
   };
-  // One button: its icon is filled orange while you are in the normal class view (the board is
-  // off for you), plain on the board.
+  // One button, its icon where it takes you: the board (filled orange) from the class view, the
+  // video from the board (not the plain camera: that is the button next to it).
   const viewSwitch = teacher && board.available && (
     <BarButton
-      icon={Presentation}
+      icon={onBoard ? MonitorPlay : Presentation}
       tone="fill"
       pressed={onBoard}
       label={
@@ -583,7 +583,7 @@ export function Room({
             ? t("controls.boardOpen")
             : t("controls.viewBoard")
       }
-      onClick={onBoard ? () => setView(classView) : toBoard}
+      onClick={onBoard ? board.toggle : toBoard}
     />
   );
   const flip = async () => {
@@ -609,9 +609,6 @@ export function Room({
         },
     teacher
       ? { icon: SmilePlus, label: t("controls.reactLabel"), onClick: () => setReacting(!reacting) }
-      : null,
-    teacher && onBoard
-      ? { icon: Presentation, label: tb("live.close"), onClick: board.toggle }
       : null,
     !teacher && onBoard
       ? { icon: Download, label: tb("export"), onClick: () => board.downloadPdf() }
@@ -1177,13 +1174,13 @@ export function Room({
             )
           )}
           {/* With the board up the faces float over it, so it keeps the whole width. */}
-          {boardShown && !gridView && (
+          {faceColumn && (
             <FloatingFaces
               h={130}
               column
-              faces={faces.map((tr, i) => ({
+              faces={faces.map((tr) => ({
                 id: keyOf(tr),
-                corner: (["tr", "tr", "br", "br"] as const)[i] ?? "bl",
+                corner: "tr" as const,
                 aspect: tr.publication?.dimensions
                   ? tr.publication.dimensions.width / tr.publication.dimensions.height
                   : undefined,

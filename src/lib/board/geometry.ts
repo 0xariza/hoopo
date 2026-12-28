@@ -1,11 +1,4 @@
-import {
-  MAX_POINTS,
-  type BoardItem,
-  type Frame,
-  type Point,
-  type Shape,
-  type ShapeItem,
-} from "./scene";
+import { MAX_POINTS, type BoardItem, type Point, type Shape, type ShapeItem } from "./scene";
 import { noteHeight, noteWidth } from "./text";
 
 export { noteHeight, noteWidth };
@@ -26,8 +19,17 @@ export const xf = (i: BoardItem) => ({
   rot: i.rot ?? 0,
 });
 
+// An item is never changed in place, so the box of a long pen line is worked out once.
+const boxes = new WeakMap<BoardItem, Box>();
+
 /** The item's box before its own transform. */
 export function baseBox(i: BoardItem): Box {
+  let b = boxes.get(i);
+  if (!b) boxes.set(i, (b = measure(i)));
+  return b;
+}
+
+function measure(i: BoardItem): Box {
   if (i.kind === "stroke" || i.kind === "shape") {
     const pts = i.kind === "stroke" ? i.pts : [i.a, i.b];
     let x0 = Infinity,
@@ -57,10 +59,12 @@ export function rotateAround(p: Point, c: Point, rad: number): Point {
   return [c[0] + dx * cs - dy * sn, c[1] + dx * sn + dy * cs];
 }
 
-/** The item's box on the board, after scaling and rotating around its centre and moving. */
-export function bbox(i: BoardItem): Box {
-  const b = baseBox(i),
-    c = centerOf(b),
+/**
+ * The item's box on the board, after scaling and rotating around its centre and moving. `b`: its
+ * box before that, when known better than estimated (a text box measured on screen).
+ */
+export function bbox(i: BoardItem, b = baseBox(i)): Box {
+  const c = centerOf(b),
     t = xf(i),
     rad = (t.rot * Math.PI) / 180;
   let x0 = Infinity,
@@ -129,7 +133,8 @@ export function inPolygon(p: Point, poly: Point[]) {
   return inside;
 }
 
-const f = (p: Point) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+// Two decimals: with one, a line written while zoomed in shows steps.
+const f = (p: Point) => `${+p[0].toFixed(2)} ${+p[1].toFixed(2)}`;
 
 /**
  * A pen line through its points, smoothed: each point bends the line towards it and the line
@@ -157,6 +162,13 @@ export function splitStroke(
   return pieces;
 }
 
+/** The SVG path of a rectangle with round corners (r 0: plain ones). */
+export function roundRectPath({ x, y, w, h }: Box, r: number) {
+  const [x1, y1] = [x + w, y + h];
+  if (!r) return `M${x} ${y} H ${x1} V ${y1} H ${x} Z`;
+  return `M${f([x + r, y])} H ${x1 - r} A ${r} ${r} 0 0 1 ${x1} ${y + r} V ${y1 - r} A ${r} ${r} 0 0 1 ${x1 - r} ${y1} H ${x + r} A ${r} ${r} 0 0 1 ${x} ${y1 - r} V ${y + r} A ${r} ${r} 0 0 1 ${x + r} ${y} Z`;
+}
+
 /** The SVG path of an ink item, in its own (untransformed) space; an arrow's heads: `headOf`. */
 export function pathOf(i: Extract<BoardItem, { kind: "stroke" | "shape" }>) {
   if (i.kind === "stroke") return strokePath(i.pts);
@@ -171,8 +183,8 @@ export function pathOf(i: Extract<BoardItem, { kind: "stroke" | "shape" }>) {
     return `M${f([x0, cy])} A ${rx} ${ry} 0 1 0 ${f([x1, cy])} A ${rx} ${ry} 0 1 0 ${f([x0, cy])}`;
   }
   if (i.shape === "round") {
-    const r = roundness(x1 - x0, y1 - y0);
-    return `M${f([x0 + r, y0])} H ${x1 - r} A ${r} ${r} 0 0 1 ${x1} ${y0 + r} V ${y1 - r} A ${r} ${r} 0 0 1 ${x1 - r} ${y1} H ${x0 + r} A ${r} ${r} 0 0 1 ${x0} ${y1 - r} V ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} Z`;
+    const [w, h] = [x1 - x0, y1 - y0];
+    return roundRectPath({ x: x0, y: y0, w, h }, roundness(w, h));
   }
   return `M${outline(i).map(f).join(" L ")} Z`;
 }
@@ -366,7 +378,7 @@ export function inkNear(i: BoardItem, w: Point, reach: number) {
 
 /** Ink and notes sitting on one of the selected pictures travel with it, like writing on paper. */
 export function withAttached(items: BoardItem[], ids: string[]) {
-  const pages = items.filter((i) => ids.includes(i.id) && i.kind === "image").map(bbox);
+  const pages = items.filter((i) => ids.includes(i.id) && i.kind === "image").map((i) => bbox(i));
   if (!pages.length) return ids;
   const on = items.filter((i) => {
     if (ids.includes(i.id) || i.kind === "image") return false;
@@ -418,18 +430,18 @@ export const onFrame = (items: BoardItem[], f: Box) =>
     return cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
   });
 
+/** A picture that took a while to arrive goes under what was drawn since (`known`: before it). */
+export function putUnder(items: BoardItem[], item: BoardItem, known: ReadonlySet<string>) {
+  const at = items.findIndex((i) => !known.has(i.id));
+  return at < 0 ? [...items, item] : [...items.slice(0, at), item, ...items.slice(at)];
+}
+
 /** Room for something new: right of everything on the board, level with world height `y`. */
-export function freeSpot(
-  items: BoardItem[],
-  frames: Frame[],
-  w: number,
-  h: number,
-  y: number,
-): Box {
+export function freeSpot(items: BoardItem[], taken: Box[], w: number, h: number, y: number): Box {
   const right = Math.max(
     0,
     ...items.map((i) => bbox(i)).map((b) => b.x + b.w),
-    ...frames.map((fr) => fr.x + fr.w),
+    ...taken.map((b) => b.x + b.w),
   );
   return { x: right + 160, y: y - h / 2, w, h };
 }
@@ -534,4 +546,43 @@ export function eraseAt(
       const at = placed(i, c2);
       return { ...piece, tx: at[0] - c2[0], ty: at[1] - c2[1] };
     });
+}
+
+/**
+ * The eraser drawn from one world point to the next: what is left of the items, or null when it
+ * touched none of them. A quick stroke skips far between two points, so it rubs all the way along.
+ */
+export function eraseAlong(
+  items: BoardItem[],
+  from: Point,
+  to: Point,
+  reach: number,
+  newId: () => string,
+  mayErase: (i: BoardItem) => boolean = () => true,
+): BoardItem[] | null {
+  const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / (reach / 2)));
+  const swept: Box = {
+    x: Math.min(from[0], to[0]) - reach,
+    y: Math.min(from[1], to[1]) - reach,
+    w: Math.abs(to[0] - from[0]) + 2 * reach,
+    h: Math.abs(to[1] - from[1]) + 2 * reach,
+  };
+  let changed = false;
+  const left = items.flatMap((i) => {
+    if (!overlaps(bbox(i), swept) || !mayErase(i)) return [i];
+    let pieces = [i];
+    for (let k = 1; k <= steps; k++) {
+      const w: Point = [
+        from[0] + ((to[0] - from[0]) * k) / steps,
+        from[1] + ((to[1] - from[1]) * k) / steps,
+      ];
+      pieces = pieces.flatMap((piece) => {
+        const out = eraseAt(piece, w, reach, newId);
+        if (out) changed = true;
+        return out ?? [piece];
+      });
+    }
+    return pieces;
+  });
+  return changed ? left : null;
 }

@@ -52,10 +52,8 @@ test("Mona's timer, tape and listening clip reach the class", async ({
   await mona.keyboard.type("went");
   await mona.keyboard.press("Escape");
   await expect(sara.locator("[data-note]", { hasText: "went" })).toBeVisible({ timeout: 20_000 });
-  // Tape sits with the pens: pick the pen, tap it again for the pen tools.
-  const pen = mona.getByRole("button", { name: b.tools.pen }).first();
-  await pen.click();
-  await pen.click();
+  // Tape sits with the pens: one press on the pen opens its row.
+  await mona.getByRole("button", { name: b.tools.pen }).first().click();
   await mona.getByRole("button", { name: b.tools.cover, exact: true }).click();
   const [x0, y0] = await at(mona, 0.42, 0.52);
   const [x1, y1] = await at(mona, 0.7, 0.52);
@@ -88,4 +86,15 @@ test("Mona's timer, tape and listening clip reach the class", async ({
   await mona.getByRole("button", { name: b.tools.timer }).click();
   await mona.getByRole("button", { name: b.timer.stop }).click();
   await expect(sara.getByRole("timer")).toHaveCount(0, { timeout: 20_000 });
+
+  // 6. Mona goes back to video: the board goes from Sara's screen too.
+  const boardOf = (page: Page) => page.getByRole("application", { name: b.label });
+  await mona.getByRole("button", { name: t.controls.viewClass }).click();
+  await expect(boardOf(mona)).toHaveCount(0);
+  await expect(boardOf(sara)).toHaveCount(0, { timeout: 20_000 });
+
+  // 7. She shows the board again: both have it, with what was on it.
+  await mona.getByRole("button", { name: t.controls.viewBoard }).click();
+  for (const page of [mona, sara])
+    await expect(page.locator("[data-note]", { hasText: "went" })).toBeVisible({ timeout: 20_000 });
 });

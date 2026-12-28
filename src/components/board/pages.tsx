@@ -14,12 +14,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useState, type ComponentProps } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { flushSync } from "react-dom";
 import { useNarrow } from "@/components/classroom/hooks";
 import { IconTip } from "@/components/ui/icon-tip";
 import { MAX_PAGES, newPage, type BoardDoc, type Page } from "@/lib/board/scene";
-import { Board } from "./board";
+import { putUnder } from "@/lib/board/geometry";
+import { Board, type BoardHandle, type Kept } from "./board";
 import { ToolButton } from "./parts";
+import { useUploads, type SendFile } from "./uploads";
 
 /** How long “Page deleted · Undo” stays. */
 const UNDO_MS = 10_000;
@@ -42,11 +45,15 @@ export function PagedBoard({
   onPage,
   onChange,
   onFromPlan,
+  upload,
   asMenu = false,
   lead,
   className = "",
-  ...board
-}: Omit<ComponentProps<typeof Board>, "scene" | "onChange" | "allPages" | "pageMenu"> & {
+  ...rest
+}: Omit<
+  ComponentProps<typeof Board>,
+  "ref" | "scene" | "onChange" | "allPages" | "pageMenu" | "onStep" | "uploads"
+> & {
   doc: BoardDoc;
   /** The open page's id. */
   page: string;
@@ -54,6 +61,8 @@ export function PagedBoard({
   onChange?: (doc: BoardDoc) => void;
   /** A session's board: offers pages from a lesson plan (the caller picks the plan). */
   onFromPlan?: () => void;
+  /** The teacher's upload (a page picture or a listening clip). */
+  upload?: SendFile;
   /** The pages open from the page button as a menu over the board (the live class). */
   asMenu?: boolean;
 }) {
@@ -85,10 +94,36 @@ export function PagedBoard({
       onChange({ ...doc, pages });
     });
 
+  // Files on their way go on while the teacher turns pages: each lands on the page it is for.
+  const board = useRef<BoardHandle>(null);
+  const [kept] = useState<Kept>(() => new Map());
+  const latest = useRef({ doc, page: current.id, onChange });
+  useLayoutEffect(() => {
+    latest.current = { doc, page: current.id, onChange };
+  });
+  const uploads = useUploads(upload, (id, item, known) =>
+    // Drawn at once, so the next file that arrives finds this one on the board.
+    flushSync(() => {
+      const now = latest.current;
+      if (id === now.page) return board.current?.insert(item, known);
+      now.onChange?.({
+        ...now.doc,
+        pages: now.doc.pages.map((p) =>
+          p.id === id ? { ...p, items: putUnder(p.items, item, known) } : p,
+        ),
+      });
+    }),
+  );
+
   const pick = (id: string) => {
     onPage(id);
     setMenu(null);
     if (narrow) setShown(false);
+  };
+  /** The page before or after this one, if there is one. */
+  const step = (by: -1 | 1) => {
+    const to = doc.pages[k + by];
+    if (to) pick(to.id);
   };
   const add = () => {
     // A new page gets the paper of the page the teacher is on.
@@ -339,8 +374,19 @@ export function PagedBoard({
       {open && !asMenu && panel}
       <Board
         key={current.id}
-        {...board}
+        ref={board}
+        kept={kept}
+        {...rest}
+        uploads={
+          upload && {
+            list: uploads.list.filter((u) => u.pageId === current.id),
+            add: (files, release) => uploads.add(current.id, current.items, files, release),
+            retry: uploads.retry,
+            cancel: uploads.cancel,
+          }
+        }
         scene={current}
+        onStep={step}
         allPages={doc.pages}
         pageMenu={
           asMenu
@@ -349,7 +395,6 @@ export function PagedBoard({
                 list,
                 index: k,
                 count: doc.pages.length,
-                step: (by) => pick(doc.pages[k + by].id),
               }
             : undefined
         }

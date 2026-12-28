@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   bbox,
   dashOf,
+  eraseAlong,
   eraseAt,
   headOf,
   isClosed,
@@ -24,8 +25,17 @@ import {
 } from "../board/geometry";
 import { applyChange, changeOf, isEmpty, revertChange } from "../board/history";
 import { paperStyle, shownInk } from "../board/paper";
-import { pdfFromJpegs } from "../board/pdf";
-import { DEFAULT_TEXT, noteHeight, noteWidth, styleOf } from "../board/text";
+import { PdfDrawing, PdfFile, pdfPath } from "../board/pdf";
+import {
+  DEFAULT_TEXT,
+  directionOf,
+  noteHeight,
+  noteWidth,
+  onBoard,
+  padOf,
+  sideOf,
+  styleOf,
+} from "../board/text";
 import {
   applyOps,
   boardMessage,
@@ -214,14 +224,14 @@ describe("pen lines", () => {
   });
 
   it("draws a dot for one point and curves through the midpoints of more", () => {
-    expect(strokePath([[1, 2]])).toBe("M1.0 2.0 L 1.0 2.0");
+    expect(strokePath([[1, 2]])).toBe("M1 2 L 1 2");
     expect(
       strokePath([
         [0, 0],
         [10, 0],
         [10, 10],
       ]),
-    ).toBe("M0.0 0.0 Q 10.0 0.0 10.0 5.0 L 10.0 10.0");
+    ).toBe("M0 0 Q 10 0 10 5 L 10 10");
   });
 });
 
@@ -557,25 +567,46 @@ describe("the eraser", () => {
 });
 
 describe("board PDF", () => {
-  it("puts one picture on each page, with a cross-reference table that finds every object", () => {
-    const jpeg = new Uint8Array([0xff, 0xd8, 0x00, 0xff, 0xd9]);
-    const bytes = pdfFromJpegs([
-      { jpeg, w: 400, h: 300 },
-      { jpeg, w: 100, h: 200 },
+  it("shows one drawing on a page for each view, with a table that finds every object", async () => {
+    const pdf = new PdfFile();
+    const drawing = new PdfDrawing();
+    drawing.path("M0 0 L 10 10", { stroke: "#ff0000", width: 2, alpha: 0.4 });
+    drawing.image(pdf.jpeg(new Uint8Array([0xff, 0xd8, 0x00, 0xff, 0xd9]), 4, 3), {
+      x: 0,
+      y: 0,
+      w: 4,
+      h: 3,
+    });
+    await pdf.show(drawing, [
+      { x: 0, y: 0, w: 400, h: 300 },
+      { x: 0, y: 0, w: 4000, h: 1000 },
+      { x: 0, y: 0, w: 100_000, h: 10 },
     ]);
-    const text = new TextDecoder("latin1").decode(bytes);
+    const text = new TextDecoder("latin1").decode(pdf.bytes());
     expect(text.startsWith("%PDF-1.4")).toBe(true);
     expect(text.endsWith("%%EOF\n")).toBe(true);
-    expect(text).toContain("/Count 2");
+    expect(text).toContain("/Count 3");
+    expect(text).toContain("/ca 0.4");
+    // A small board fills an A4 page; a big one gets a bigger page, up to what readers open.
     expect(text).toContain("/MediaBox [0 0 842 631.5]");
-    expect(text).toContain("/MediaBox [0 0 842 1684]");
+    expect(text).toContain("/MediaBox [0 0 2000 500]");
+    expect(text).toContain("/MediaBox [0 0 14400 1.44]");
     const xref = Number(/startxref\n(\d+)/.exec(text)![1]);
-    expect(text.slice(xref, xref + 4)).toBe("xref");
-    const rows = text.slice(xref).split("\n").slice(3, 11);
+    const rows = text.slice(xref).split("\n").slice(3, -6);
+    expect(rows.length).toBe(Number(/\/Size (\d+)/.exec(text)![1]) - 1);
     rows.forEach((row, k) => {
       const at = Number(row.slice(0, 10));
       expect(text.slice(at, at + `${k + 1} 0 obj`.length)).toBe(`${k + 1} 0 obj`);
     });
+  });
+
+  it("turns the board's paths into PDF lines and curves", () => {
+    expect(pdfPath("M0 0 H 10 V -5 L 1.5 2 Z")).toBe("0 0 m 10 0 l 10 -5 l 1.5 2 l h");
+    expect(pdfPath("M0 0 Q 3 3 6 0")).toBe("0 0 m 2 2 4 2 6 0 c");
+    // A half circle over the top: two quarter curves, through its highest point.
+    const half = pdfPath("M0 0 A 10 10 0 0 1 20 0").split(" c").slice(0, 2);
+    expect(half[0].endsWith(" 10 -10")).toBe(true);
+    expect(half[1].endsWith(" 20 0")).toBe(true);
   });
 });
 
@@ -588,6 +619,36 @@ describe("text styles", () => {
     expect(noteHeight(plain)).toBe(48);
     expect(noteHeight({ ...plain, sticky: true })).toBe(200);
     expect(styleOf(plain)).toEqual(DEFAULT_TEXT);
+  });
+
+  it("makes new text and sticky notes the same size on screen at any zoom", () => {
+    for (const zoom of [0.08, 0.25, 1, 4]) {
+      const style = onBoard(DEFAULT_TEXT, zoom);
+      expect(style.size * zoom).toBeCloseTo(34);
+      const sticky = { ...plain, sticky: true, unit: 1 / zoom, style };
+      expect(noteItem.safeParse(sticky).success).toBe(true);
+      expect(noteWidth(sticky) * zoom).toBeCloseTo(260);
+      expect(noteHeight(sticky) * zoom).toBeCloseTo(200);
+      expect(padOf(sticky) * zoom).toBeCloseTo(20);
+    }
+  });
+
+  it("runs text the way its first letter does", () => {
+    expect(directionOf("سلام hello")).toBe("rtl");
+    expect(directionOf("1. hello سلام")).toBe("ltr");
+    expect(directionOf("12 ?")).toBeNull();
+  });
+
+  it("puts left, middle and right where they say, and an unset text by its language", () => {
+    const side = (align: (typeof DEFAULT_TEXT)["align"], rtl: boolean) =>
+      sideOf({ ...DEFAULT_TEXT, align }, rtl);
+    for (const rtl of [true, false]) {
+      expect(side("left", rtl)).toBe("left");
+      expect(side("center", rtl)).toBe("center");
+      expect(side("right", rtl)).toBe("right");
+    }
+    expect([side("start", true), side("start", false)]).toEqual(["right", "left"]);
+    expect([side("end", true), side("end", false)]).toEqual(["left", "right"]);
   });
 
   it("grows a styled box with its longest line, one line height per line", () => {
@@ -604,7 +665,7 @@ describe("text styles", () => {
 
   it("accepts a style and refuses a size out of range", () => {
     expect(noteItem.safeParse(styled).success).toBe(true);
-    expect(noteItem.safeParse({ ...styled, style: { ...DEFAULT_TEXT, size: 200 } }).success).toBe(
+    expect(noteItem.safeParse({ ...styled, style: { ...DEFAULT_TEXT, size: 5000 } }).success).toBe(
       false,
     );
     expect(
@@ -679,5 +740,31 @@ describe("shapes", () => {
     );
     expect(shapeItem.safeParse(shape("rect", { fill: "striped" })).success).toBe(false);
     expect(learnerItem.safeParse(shape("bubble", { fill: "solid" })).success).toBe(true);
+  });
+});
+
+describe("the eraser between two points", () => {
+  let n = 0;
+  const id = () => `n${n++}`;
+  const ink = (key: string, y: number): BoardItem => ({
+    id: key,
+    kind: "stroke",
+    pts: Array.from({ length: 21 }, (_, k): [number, number] => [k * 10, y]),
+    color: "#1b2540",
+    size: 2,
+    op: 1,
+  });
+
+  it("rubs out every line a quick stroke crosses, and keeps the rest as they were", () => {
+    const rows = [0, 50, 100, 400].map((y) => ink(`r${y}`, y));
+    const left = eraseAlong(rows, [100, -30], [100, 130], 8, id)!;
+    expect(left.filter((i) => i.id.startsWith("n"))).toHaveLength(6);
+    expect(left.at(-1)).toBe(rows[3]);
+  });
+
+  it("is null when nothing was touched or may be touched", () => {
+    const row = ink("r", 0);
+    expect(eraseAlong([row], [100, 40], [200, 40], 8, id)).toBeNull();
+    expect(eraseAlong([row], [100, -10], [100, 10], 8, id, () => false)).toBeNull();
   });
 });

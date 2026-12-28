@@ -2375,7 +2375,7 @@
       "react": "Send a reaction",
       "reactLabel": "React",
       "view": "View",
-      "viewClass": "Class",
+      "viewClass": "Back to video",
       "viewBoard": "Board",
       "boardOpen": "Board, open now"
     },
@@ -2395,7 +2395,7 @@
     },
     "stage": {
       "faces": "The class's faces",
-      "moreFaces": "Show {count} more",
+      "moreFaces": "{count, plural, one {# more person} other {# more people}}",
       "lessFaces": "Show fewer",
       "facesFold": "Fold the faces",
       "facesShow": "Show the faces",
@@ -2421,7 +2421,6 @@
       "sharedToAll": "This is what everyone sees",
       "reconnecting": "Reconnecting…",
       "dropped": "{name}'s connection dropped; coming back…",
-      "moreFaces": "{count, plural, one {# more person} other {# more people}}",
       "boardStrip": "{name}'s board · tap to see",
       "boardFull": "Board full screen",
       "inClass": "+{count} in class",
@@ -2843,7 +2842,7 @@
       "lasso": "Lasso (L)",
       "hand": "Move around (H)",
       "pen": "Pen (P)",
-      "highlighter": "Highlighter",
+      "highlighter": "Highlighter (M)",
       "eraser": "Eraser (E)",
       "shapes": "Lines and shapes",
       "line": "Line",
@@ -2871,8 +2870,6 @@
     "inkColor": "Colour",
     "customColor": "Any colour",
     "inkWidth": "Thickness",
-    "toolOptions": "tap again for colour and size",
-    "textOptions": "tap again for font and style",
     "text": {
       "title": "Text style",
       "fonts": {
@@ -2897,9 +2894,9 @@
       "underline": "Underline",
       "strike": "Strikethrough",
       "align": {
-        "start": "Align to the start",
+        "left": "Align left",
         "center": "Centre",
-        "end": "Align to the end"
+        "right": "Align right"
       },
       "spacing": "Spacing",
       "lead": {
@@ -2926,8 +2923,8 @@
     },
     "undo": "Undo (Ctrl Z)",
     "redo": "Redo (Ctrl Shift Z)",
-    "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out",
+    "zoomIn": "Zoom in (+)",
+    "zoomOut": "Zoom out (-)",
     "fit": "Fit all",
     "plan": "Frames",
     "addFrame": "Add frame",
@@ -2939,8 +2936,13 @@
     "rotate": "Rotate (Shift snaps to 15°)",
     "hint": "Drag to move · corners resize · top handle rotates",
     "newNote": "New note",
-    "newText": "Type here",
-    "note": "Note",
+    "upload": {
+      "label": "Upload",
+      "preparing": "Getting it ready…",
+      "sending": "Uploading… {value, number, percent}",
+      "failed": "Not uploaded",
+      "cancel": "Remove"
+    },
     "picture": "Page added by the teacher",
     "pdf": {
       "title": "Add pages from {name}",
@@ -2962,14 +2964,16 @@
       "failed": "Something couldn't be added. Try again.",
       "pdf": "This PDF couldn't be opened.",
       "full": "The board is full. Remove something to add more.",
-      "export": "The file couldn't be made. Try again."
+      "export": "The file couldn't be made. Try again.",
+      "exportMissing": "{count, plural, one {# picture} other {# pictures}} couldn't be loaded. Download again to have every picture."
     },
     "prepare": {
       "title": "Lesson board",
       "back": "Back to the class",
       "saving": "Saving…",
       "saved": "Saved",
-      "saveFailed": "Not saved. Check your connection."
+      "saveFailed": "Not saved. Check your connection.",
+      "kept": "Offline. Kept on this device."
     },
     "review": {
       "title": "Class board",
@@ -2978,17 +2982,17 @@
     },
     "live": {
       "open": "Board",
-      "close": "Close board",
       "openLabel": "Show the board to everyone",
       "following": "Following {name}'s view",
       "youCanWrite": "You can write on the board",
       "locked": "Your teacher can let you write on the board",
       "waiting": "Loading the board…",
-      "saveFailed": "The board isn't saved. Check your connection."
+      "saveFailed": "The board isn't saved. Check your connection.",
+      "kept": "Offline. Your writing is kept on this device and will be saved by itself."
     },
     "zoomValue": "{value, number, percent}",
-    "pagePrev": "Previous page",
-    "pageNext": "Next page",
+    "pagePrev": "Previous page (B)",
+    "pageNext": "Next page (N)",
     "zoomMenu": "Zoom and download",
     "retry": "Try again",
     "undoMine": "Undo my last mark",
@@ -3012,7 +3016,7 @@
     "frameLater": "Move later in the plan",
     "deleteFrame": "Delete frame",
     "cut": "Cut",
-    "paste": "Paste",
+    "paste": "Paste (Ctrl+V)",
     "exportPng": "Picture (PNG)",
     "exportPdf": "Handout (PDF)",
     "exportPlan": "Save to lesson plan",
@@ -3090,6 +3094,12 @@
       "thin": "Thin tape",
       "medium": "Medium tape",
       "thick": "Thick tape"
+    },
+    "kept": {
+      "restored": "Your unsaved writing is back.",
+      "ask": "This device has unsaved writing from {when}, but this board was changed somewhere else after that. Which one do you want?",
+      "useMine": "The writing on this device",
+      "keepThis": "The board as it is now"
     }
   },
   "Plans": {

@@ -85,8 +85,6 @@ given number of minutes from now. Tests run in English on phones.
 1. Seed a make-up that started 5 minutes ago; Mona and Sara join the room; Mona picks "Board"
    in the bar's Class | Board switch - expect: Sara is taken to the board view, her tools greyed and locked ("Your teacher can let you write
    on the board")
-   1b. Sara picks "Class" - expect: no board tools; "Board" carries a dot ("Board, open now"); picking it
-   brings the board back
 2. Mona writes "Mona's word" with the Text tool - expect: Sara sees it
 3. Mona opens People on the board's bar and turns on "Learners can write" - expect: Sara's tools unlock and she reads "You can write
    on the board"
@@ -104,11 +102,26 @@ given number of minutes from now. Tests run in English on phones.
 
 1. Seed a make-up that started 5 minutes ago; Mona and Sara join the room; Mona shows the board
    with the Class | Board switch and starts a 2-minute timer - expect: both boards count down
-2. Mona writes "went" and drags tape across it - expect: Sara sees solid tape
+2. Mona writes "went", presses the pen once - expect: its row of options opens; she picks tape
+   there and drags it across the word - expect: Sara sees solid tape
 3. Mona taps the tape - expect: she is offered "Hide"; the tape turns see-through on Sara's
    board
 4. Mona adds a listening clip - expect: Sara gets its card and player
 5. Mona stops the timer - expect: it goes from Sara's board
+6. Mona presses "Back to video" - expect: the board goes from both screens
+7. Mona shows the board again - expect: both see it, with "went" still on it
+
+#### 3.3. live-board-as-it-happens
+
+**File:** `e2e/classroom/live-board-as-it-happens.spec.ts`
+
+**Steps:**
+
+1. Mona and Sara join a make-up that started 5 minutes ago; Mona shows the board, draws a line and
+   keeps the pen down - expect: Sara sees the line already; when Mona lifts the pen it stays
+2. Mona drags the line down without letting go - expect: it moves on Sara's board
+3. Mona types in a new text box - expect: Sara reads the words before Mona leaves the box
+4. Mona adds a picture - expect: she sees its progress in its place, then both see the picture
 
 ### 4. The live room (needs LiveKit)
 
@@ -142,3 +155,29 @@ given number of minutes from now. Tests run in English on phones.
 4. Mona presses "Stop sharing" under the picture - expect: the screen goes
 5. Five people join; Sara's window takes each size (laptop, small laptop, tablet, phone, phone
    sideways) - expect: five faces, no scrolling, Leave on screen, no face under another
+
+### 5. Preparing the board (on phones, no LiveKit)
+
+#### 5.1. board-keeps-unsaved-writing
+
+**File:** `e2e/classroom/board-keeps-unsaved-writing.spec.ts`
+
+**Steps:**
+
+1. Mona opens the board of a session, draws a line (saved), loses the connection and draws again -
+   expect: "Offline. Kept on this device."
+2. The connection comes back - expect: "Saved", without a press
+3. She loses it again, draws and closes the browser, then opens the board - expect: "Your unsaved
+   writing is back.", all three lines, "Saved"; after a reload nothing more is brought back
+4. She draws offline and closes; the board is changed on her phone; she opens it again - expect:
+   she is asked which one to keep; "The writing on this device" shows and saves her lines
+
+#### 5.2. board-page-keys-and-paste
+
+**File:** `e2e/classroom/board-page-keys-and-paste.spec.ts`
+
+**Steps:**
+
+1. Mona adds a second page and presses B, Ctrl+Alt+N, N and Page Up - expect: page 1, page 2,
+   still page 2 (there is no third), page 1
+2. She pastes a copied picture - expect: it is on the board, and saved

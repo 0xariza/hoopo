@@ -19,25 +19,19 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { IconTip } from "@/components/ui/icon-tip";
 import { shownInk } from "@/lib/board/paper";
-import {
-  ALIGNS,
-  FONTS,
-  INKS,
-  NOTE_FILLS,
-  SPACINGS,
-  type Paper,
-  type TextStyle,
-} from "@/lib/board/scene";
-import { FONT_FAMILY, TEXT_SIZES } from "@/lib/board/text";
+import { FONTS, INKS, NOTE_FILLS, SPACINGS, type Paper, type TextStyle } from "@/lib/board/scene";
+import { FONT_FAMILY, sideOf, TEXT_SIZES } from "@/lib/board/text";
 import { loadFont } from "./fonts";
+import { ROW_KEY } from "./option-row";
 
 const INK_NAMES = ["navy", "red", "teal", "cinnamon"] as const;
-/** Align buttons as they look: in Persian "start" is on the right. */
-const ALIGN_ICONS: Record<(typeof ALIGNS)[number], [LucideIcon, LucideIcon]> = {
-  start: [AlignLeft, AlignRight],
-  center: [AlignCenter, AlignCenter],
-  end: [AlignRight, AlignLeft],
-};
+const SIDES = [
+  ["left", AlignLeft],
+  ["center", AlignCenter],
+  ["right", AlignRight],
+] as const;
+/** The room a menu needs to open over the bar, in pixels; else it opens under it. */
+const MENU_ROOM = { fill: 72, color: 72, spacing: 220, font: 300 } as const;
 /** A font sample, the same in every language. */
 const SAMPLE = "Aa";
 const RAINBOW =
@@ -46,7 +40,8 @@ const RAINBOW =
 /**
  * The text bar (design: canvas “Hoopo — Whiteboard”, “Text tool”): font, size, colour, bold,
  * italic, underline, strike, align and spacing for a whole text box. `sheet`: its menus come up
- * from the bottom (phones). With `onFill` (a sticky note) it starts with the note's colour.
+ * from the bottom (phones); `room`: free pixels over the bar, for them to stay off the text under
+ * it. With `onFill` (a sticky note) it starts with the note's colour.
  */
 export function TextBar({
   style,
@@ -55,6 +50,8 @@ export function TextBar({
   onFill,
   paper,
   rtl,
+  textRtl,
+  room,
   sheet,
 }: {
   style: TextStyle;
@@ -63,6 +60,9 @@ export function TextBar({
   onFill?: (fill: string) => void;
   paper: Paper;
   rtl: boolean;
+  /** The text itself runs from the right. */
+  textRtl: boolean;
+  room: number;
   sheet: boolean;
 }) {
   const t = useTranslations("Board.text");
@@ -78,7 +78,9 @@ export function TextBar({
   // A menu under its button; on phones a sheet from the bottom, the full width.
   const menu = (place: string) =>
     `z-10 rounded-[18px] border border-hairline bg-white p-2 text-navy shadow-[0_16px_40px_rgba(27,37,64,.2)] ${
-      sheet ? "fixed inset-x-0 bottom-0 rounded-b-none pb-6" : `absolute top-full mt-2 ${place}`
+      sheet
+        ? "fixed inset-x-0 bottom-0 rounded-b-none pb-6"
+        : `absolute ${open && room >= MENU_ROOM[open] ? "bottom-full mb-3" : "top-full mt-3"} ${place}`
     }`;
 
   return (
@@ -98,10 +100,10 @@ export function TextBar({
             aria-label={t("noteColor")}
             aria-expanded={open === "fill"}
             onClick={() => setOpen(open === "fill" ? null : "fill")}
-            className="group relative grid size-10 shrink-0 place-items-center rounded-[10px] hover:bg-surface"
+            className={`group relative grid shrink-0 place-items-center hover:bg-navy/10 ${ROW_KEY}`}
           >
             <span
-              className="size-6 rounded-md shadow-[inset_0_0_0_1px_rgba(27,37,64,.25)]"
+              className="size-5 rounded-md shadow-[inset_0_0_0_1px_rgba(27,37,64,.25)]"
               style={{ background: fill }}
             />
             {open !== "fill" && <IconTip text={t("noteColor")} hidden below />}
@@ -117,7 +119,7 @@ export function TextBar({
           FONTS.forEach((f) => void loadFont(f));
           setOpen(open === "font" ? null : "font");
         }}
-        className={`flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] bg-surface px-2.5 text-sm font-semibold ${open === "font" ? "ring-2 ring-teal" : ""}`}
+        className={`flex shrink-0 items-center gap-1.5 bg-navy/6 px-2 text-sm font-semibold ${ROW_KEY} ${open === "font" ? "ring-2 ring-teal" : ""}`}
       >
         <span
           aria-hidden="true"
@@ -130,7 +132,7 @@ export function TextBar({
         <ChevronDown aria-hidden size={16} />
       </button>
       <Sep />
-      <div className="flex h-10 shrink-0 items-center rounded-[10px] bg-surface">
+      <div className="flex shrink-0 items-center rounded-full bg-navy/6">
         <Icon
           icon={Minus}
           label={t("smaller")}
@@ -153,10 +155,10 @@ export function TextBar({
         aria-label={t("color")}
         aria-expanded={open === "color"}
         onClick={() => setOpen(open === "color" ? null : "color")}
-        className="group relative grid size-10 shrink-0 place-items-center rounded-[10px] hover:bg-surface"
+        className={`group relative grid shrink-0 place-items-center hover:bg-navy/10 ${ROW_KEY}`}
       >
         <span
-          className="size-6 rounded-full shadow-[0_0_0_2px_#fff,0_0_0_3.5px_#d6dbe8]"
+          className="size-5 rounded-full shadow-[0_0_0_2px_#fff,0_0_0_3.5px_#d6dbe8]"
           style={{ background: style.color }}
         />
         {open !== "color" && <IconTip text={t("color")} hidden below />}
@@ -187,12 +189,13 @@ export function TextBar({
         onClick={() => set({ strike: !style.strike })}
       />
       <Sep />
-      {ALIGNS.map((a) => (
+      {/* The left button always on the left, in Persian too. */}
+      {(rtl ? SIDES.toReversed() : SIDES).map(([a, icon]) => (
         <Icon
           key={a}
-          icon={ALIGN_ICONS[a][rtl ? 1 : 0]}
+          icon={icon}
           label={t(`align.${a}`)}
-          on={style.align === a}
+          on={sideOf(style, textRtl) === a}
           onClick={() => set({ align: a })}
         />
       ))}
@@ -327,7 +330,7 @@ export function TextBar({
   );
 }
 
-const Sep = () => <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-hairline" />;
+const Sep = () => <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-navy/15" />;
 
 function Icon({
   icon: Glyph,
@@ -352,7 +355,7 @@ function Icon({
       aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
-      className={`group relative grid size-10 shrink-0 place-items-center rounded-[10px] disabled:opacity-40 ${on ? "bg-navy text-white" : "hover:bg-surface"}`}
+      className={`group relative grid shrink-0 place-items-center ${ROW_KEY} disabled:opacity-40 ${on ? "bg-navy text-white" : "hover:bg-navy/10"}`}
     >
       <Glyph aria-hidden size={18} />
       {!expanded && <IconTip text={label} hidden below />}
