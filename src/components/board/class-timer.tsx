@@ -32,7 +32,7 @@ export function ClassTimer({ end, top }: { end: number; top: number }) {
       data-ui
       role="timer"
       aria-label={up ? t("timer.up") : t("timer.left")}
-      className={`absolute end-3 z-10 flex min-h-11 items-center rounded-full px-4 text-lg font-bold tabular-nums shadow-[0_8px_24px_rgba(27,37,64,.2)] ${up ? "bg-red-600 text-white" : "bg-navy text-white"}`}
+      className={`absolute z-20 flex min-h-11 items-center rounded-full px-4 text-lg font-bold tabular-nums ltr:end-3 rtl:end-28 shadow-[0_8px_24px_rgba(27,37,64,.2)] ${up ? "bg-red-600 text-white" : "bg-navy text-white"}`}
       style={{ top }}
     >
       {up ? t("timer.up") : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}

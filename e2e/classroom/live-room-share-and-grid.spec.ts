@@ -71,7 +71,14 @@ test.describe("The live room with a real LiveKit server", () => {
     await enterRoom(teacher, `/en/admin/classroom/${sessionId}`);
     await enterRoom(learner, `/en/app/classroom/${sessionId}`);
 
-    // Grid: both see two people, every tile inside the window, and nothing scrolls sideways.
+    // An unread message makes the Chat button's hover tip longer; it must not widen the page.
+    await teacher.getByRole("button", { name: t.controls.chat, exact: true }).click();
+    await teacher.getByRole("textbox", { name: t.chat.label }).fill("Hello");
+    await teacher.keyboard.press("Enter");
+    await teacher.getByRole("button", { name: t.close, exact: true }).click();
+    await expect(learner.getByRole("button", { name: /new message/ })).toBeVisible();
+
+    // One person big, you in the corner: both see two people, every tile inside the window, and nothing scrolls sideways.
     for (const page of [teacher, learner]) {
       await expect(page.getByRole("figure")).not.toHaveCount(0);
       const { scroll, inside } = await page.evaluate(() => ({
@@ -86,7 +93,6 @@ test.describe("The live room with a real LiveKit server", () => {
     }
 
     // Mona shares a window. She asked the browser for the window's own size (no 1080p crop).
-    await teacher.getByRole("button", { name: t.controls.more }).click();
     await teacher.getByRole("button", { name: t.controls.share, exact: true }).click();
     const asked = await teacher.evaluate(() =>
       JSON.stringify((window as unknown as { __shareCalls: unknown[] }).__shareCalls[0]),
@@ -102,6 +108,19 @@ test.describe("The live room with a real LiveKit server", () => {
     // Sara sees it: same shape as the window, nothing cut off (red bars top and bottom).
     const screen = learner.getByRole("figure", { name: /'s screen$/ });
     await expect(screen).toBeVisible({ timeout: 20_000 });
+    // The screen has the big spot, so there is no layout to pick; its name stands under it.
+    await expect(learner.getByRole("button", { name: t.header.layout, exact: true })).toHaveCount(
+      0,
+    );
+    await expect(learner.getByText(/'s screen$/)).toBeVisible();
+    expect(
+      await learner.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(0);
+    // A phone held sideways keeps the microphone, the hand and Leave beside the screen.
+    await learner.setViewportSize({ width: 844, height: 390 });
+    for (const name of [t.controls.micOff, t.controls.handUp, t.controls.leave])
+      await expect(learner.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    await learner.setViewportSize({ width: 1440, height: 900 });
     const video = screen.locator("video");
     await expect
       .poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth))
@@ -154,6 +173,15 @@ test.describe("The live room with a real LiveKit server", () => {
     await expect(screen).toBeHidden({ timeout: 20_000 });
   });
 });
+
+/** Picks a layout: its own button on a computer or tablet, in ⋮ on a phone. */
+async function pickView(page: Page, view: string) {
+  const views = page.getByRole("button", { name: t.header.layout, exact: true });
+  await (
+    (await views.count()) ? views : page.getByRole("button", { name: t.controls.more })
+  ).click();
+  await page.getByRole("button", { name: view }).click();
+}
 
 const SIZES = [
   { name: "laptop", width: 1440, height: 900 },
@@ -243,6 +271,31 @@ test("five people fill the stage at every screen size", async ({
     expect(m.controlsVisible, `${label}: controls on screen`).toBe(true);
     expect(m.stageHeight, `${label}: stage height`).toBeGreaterThan(160);
     expect(m.smallest, `${label}: smallest tile`).toBeGreaterThan(50);
-    if (size.width >= 768) expect(m.overlap, `${label}: tiles overlap`).toBe(false);
+    expect(m.overlap, `${label}: tiles overlap`).toBe(false);
   }
+
+  // Each person picks their own layout; the teacher's stays as it was.
+  const figures = sara.locator("main figure");
+  for (const size of SIZES) {
+    await sara.setViewportSize(size);
+    // The speaker big, everyone else in one column at the start.
+    await pickView(sara, t.header.speaker);
+    await expect(figures).toHaveCount(5);
+    const column = sara.getByRole("list", { name: t.stage.faces });
+    await expect(column.getByRole("figure")).toHaveCount(4);
+    const boxes = await column
+      .getByRole("figure")
+      .evaluateAll((all) => all.map((f) => f.getBoundingClientRect().toJSON() as DOMRect));
+    for (const [i, b] of boxes.entries()) {
+      expect(b.bottom, `${size.name}: face ${i} on screen`).toBeLessThanOrEqual(size.height);
+      if (i)
+        expect(b.top, `${size.name}: face ${i} under the last`).toBeGreaterThan(boxes[i - 1].top);
+    }
+    // One person, and Sara in the corner.
+    await pickView(sara, t.header.solo);
+    await expect(figures).toHaveCount(2);
+    await pickView(sara, t.header.grid);
+    await expect(figures).toHaveCount(5);
+  }
+  await expect(pages[0].locator("main figure")).toHaveCount(5);
 });

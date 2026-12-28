@@ -7,7 +7,7 @@ import {
   useRoomContext,
 } from "@livekit/components-react";
 import { RoomEvent, type RemoteParticipant } from "livekit-client";
-import { Files, PencilLine } from "lucide-react";
+import { PencilLine } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -483,14 +483,6 @@ export function useClassBoard(info: ClassroomInfo) {
           lead={
             <>
               {bar?.lead}
-              <p
-                dir="auto"
-                // A phone has no room for the page's name or the pill; the unlocked tools say it already.
-                className="flex max-w-60 items-center gap-2 px-2 text-sm font-semibold @max-[40rem]:hidden"
-              >
-                <Files aria-hidden size={18} className="shrink-0" />
-                <span className="truncate">{page.name}</span>
-              </p>
               {write && (
                 <p
                   title={t("live.youCanWrite")}
@@ -526,7 +518,15 @@ export function useClassBoard(info: ClassroomInfo) {
     return null;
   };
 
-  return { available: !!tid, open, toggle, render, teacherName, downloadPdf };
+  return {
+    available: !!tid,
+    open,
+    toggle,
+    render,
+    teacherName,
+    downloadPdf,
+    writes: teacherSide || write,
+  };
 }
 
 export type BarSlots = {

@@ -146,15 +146,21 @@ given number of minutes from now. Tests run in English on phones.
 
 **Steps:**
 
-1. Seed a make-up that started 5 minutes ago; Mona and Sara join - expect: every face inside the
-   window, nothing scrolls sideways
-2. Mona picks "Share screen" in More and shares a 1000 × 800 window - expect: Mona sees it
-   labelled "This is what everyone sees"; Sara sees it whole (red bars top and bottom), letterboxed
+1. Seed a make-up that started 5 minutes ago; Mona and Sara join - expect: the other person fills the
+   stage with you in the corner, every face inside the
+   window, nothing scrolls sideways, not even with an unread message on Sara's Chat button
+2. Mona presses "Share screen" and shares a 1000 × 800 window - expect: Mona sees it
+   labelled "This is what everyone sees"; Sara sees it whole (red bars top and bottom), letterboxed,
+   with whose screen it is under it and no View button; on a phone held sideways the microphone, the
+   hand and Leave stay beside it
 3. Sara zooms in twice under the picture and drags far - expect: 200 %, and the picture can't be
    dragged into empty space
 4. Mona presses "Stop sharing" under the picture - expect: the screen goes
 5. Five people join; Sara's window takes each size (laptop, small laptop, tablet, phone, phone
-   sideways) - expect: five faces, no scrolling, Leave on screen, no face under another
+   sideways) - expect: five faces in a grid, no scrolling, Leave on screen, no face under another
+6. At each size Sara picks "Speaker view", "One person" and "Grid view" (the View button; in More on a
+   phone) - expect: the speaker with four faces in one column beside; one person with Sara in the
+   corner; five equal faces. Mona's own layout does not change
 
 ### 5. Preparing the board (on phones, no LiveKit)
 
@@ -181,3 +187,26 @@ given number of minutes from now. Tests run in English on phones.
 1. Mona adds a second page and presses B, Ctrl+Alt+N, N and Page Up - expect: page 1, page 2,
    still page 2 (there is no third), page 1
 2. She pastes a copied picture - expect: it is on the board, and saved
+
+#### 5.3. board-follows-the-fingers
+
+**File:** `e2e/classroom/board-follows-the-fingers.spec.ts`
+
+**Steps:**
+
+1. Mona writes a line with the pencil - expect: it is on the board
+2. She drags the board with a finger - expect: the line is under the finger before it lifts, and
+   stays there after
+3. A touch moves on the board - expect: the board claims it (iPad Scribble swallows pencil strokes
+   otherwise)
+
+#### 5.4. board-undo-floats
+
+**File:** `e2e/classroom/board-undo-floats.spec.ts`
+
+**Steps (in English and in Persian):**
+
+1. Mona opens the board of a session - expect: undo is off, and undo and redo are at the board's top
+   left
+2. She draws a line with the pen's options open, presses undo, then redo - expect: the line goes, then
+   comes back

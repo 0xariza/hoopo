@@ -74,8 +74,11 @@ test("Mona's timer, tape and listening clip reach the class", async ({
 
   // 4. Mona adds a listening clip: Sara gets its card and player.
   await mona.keyboard.press("Escape");
-  await mona.getByRole("button", { name: b.tools.add }).click();
-  await mona.locator('input[type="file"][accept*="audio"]').setInputFiles({
+  const picking = mona.waitForEvent("filechooser");
+  await mona.getByRole("button", { name: b.tools.addAudio }).click();
+  await (
+    await picking
+  ).setFiles({
     name: "Unit 3 track 2.webm",
     mimeType: "audio/webm",
     buffer: Buffer.from("not really audio"),

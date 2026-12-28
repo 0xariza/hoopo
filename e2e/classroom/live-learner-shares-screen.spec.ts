@@ -52,7 +52,6 @@ test.describe("Learner screen sharing", () => {
     await expect(share).toHaveCount(0);
 
     // 2. Mona allows it from Sara's options in People.
-    await mona.getByRole("button", { name: t.controls.more, exact: true }).click();
     await mona.getByRole("button", { name: new RegExp(`^${t.controls.people}`) }).click();
     // In the People panel: the faces have an options button of their own.
     const saraOptions = mona

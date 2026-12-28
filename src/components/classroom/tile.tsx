@@ -14,7 +14,6 @@ import {
   AudioLines,
   EllipsisVertical,
   Hand,
-  Mic,
   MicOff,
   SignalHigh,
   SignalLow,
@@ -38,7 +37,8 @@ export type TileAction = { label: string; icon: LucideIcon; onClick: () => void 
 
 /**
  * One person on the stage: their video (or a coloured initial), a name tag with the microphone
- * state, the raised-hand badge and the "their turn" tag. The name tag turns teal for who is speaking.
+ * state, the raised-hand badge and the "their turn" tag. Three small bars mark who is speaking.
+ * The CSS variables --tile-top and --tile-bottom move a large tile's tags clear of bars over it.
  * `actions` adds a ⋮ menu (pin, where your own video goes); `videoStyle` zooms a shared screen.
  */
 export function Tile({
@@ -49,6 +49,7 @@ export function Tile({
   videoStyle,
   onVideoSize,
   fill = false,
+  bare = false,
 }: {
   trackRef: TrackReferenceOrPlaceholder;
   size?: "large" | "small" | "pip";
@@ -59,6 +60,8 @@ export function Tile({
   onVideoSize?: (size: { width: number; height: number }) => void;
   /** Fill the tile even if that crops the camera, as Meet's phone grid does. */
   fill?: boolean;
+  /** The name is shown elsewhere: the tag stays only when it has more to say (muted, weak line). */
+  bare?: boolean;
 }) {
   const t = useTranslations("Classroom");
   const p = trackRef.participant;
@@ -83,6 +86,8 @@ export function Tile({
           ? `${nameOf(p)} · ${t("guest")}`
           : nameOf(p);
   const small = size !== "large";
+  // Only a weak or lost line is marked: a good one needs nothing on screen.
+  const weak = !self && !isShare && (quality === ConnectionQuality.Poor || lost);
   const [box, boxSize] = useBoxSize<HTMLElement>();
   const [video, setVideo] = useState<{ width: number; height: number } | null>(null);
   // A screen is never cropped. A small tile (a face in a strip or floating) is always filled; a
@@ -93,8 +98,12 @@ export function Tile({
     <figure
       ref={box}
       aria-label={name}
-      className={`group/tile relative m-0 size-full overflow-hidden ${small ? "rounded-[16px]" : "rounded-[28px]"} ${
-        showVideo ? "bg-room-raised" : "border border-room-line bg-room-card"
+      className={`group/tile relative m-0 size-full overflow-hidden ${small ? "rounded-[16px]" : bare && isShare ? "" : "rounded-[20px]"} ${
+        showVideo
+          ? bare && isShare
+            ? ""
+            : "bg-room-raised"
+          : "border border-room-line bg-room-card"
       }`}
     >
       {showVideo ? (
@@ -121,47 +130,57 @@ export function Tile({
         </span>
       )}
 
-      {!isShare && (hand || turn || (speaking && !small)) && (
+      {!isShare && hand ? (
         <span
-          className={`absolute start-2.5 top-2.5 inline-flex items-center gap-1.5 rounded-pill font-bold ${
-            small ? "size-6 justify-center" : "h-7.5 px-2.5 text-[13px]"
-          } ${hand ? "bg-room-cinnamon text-room" : "bg-room-teal-soft text-room-teal"}`}
+          role="img"
+          aria-label={t("stage.handUp")}
+          className={`absolute grid place-items-center rounded-full bg-room-cinnamon text-room ${
+            small ? "start-2.5 top-2.5 size-6" : "start-3 top-(--tile-top,.75rem) size-10"
+          }`}
         >
-          {hand ? (
-            <Hand aria-hidden size={small ? 14 : 16} strokeWidth={2.25} />
-          ) : (
-            <AudioLines aria-hidden size={small ? 14 : 16} />
-          )}
-          {!small && (hand ? t("stage.handUp") : turn ? t("stage.turn") : t("stage.speaking"))}
+          <Hand aria-hidden size={small ? 14 : 20} strokeWidth={2.25} />
         </span>
+      ) : (
+        !isShare &&
+        turn && (
+          <span
+            className={`absolute start-2.5 inline-flex items-center gap-1.5 rounded-pill bg-room-teal-soft font-bold text-room-teal ${
+              small
+                ? "top-2.5 size-6 justify-center"
+                : "top-(--tile-top,.625rem) h-7.5 px-2.5 text-[13px]"
+            }`}
+          >
+            <AudioLines aria-hidden size={small ? 14 : 16} />
+            {!small && t("stage.turn")}
+          </span>
+        )
       )}
 
-      <figcaption
-        className={`absolute inline-flex items-center gap-1.5 font-semibold ${
-          speaking || turn ? "bg-room-teal text-room" : "bg-room/75 text-room-ink"
-        } ${
-          small
-            ? "bottom-2 start-2 max-w-[calc(100%-1rem)] rounded-[10px] px-2 text-xs"
-            : "bottom-3 start-3 h-8.5 max-w-[calc(100%-1.5rem)] rounded-xl px-3 text-[13px]"
-        }`}
-      >
-        {!isShare &&
-          (micMuted ? (
-            <MicOff
-              role="img"
-              aria-label={t("stage.micOff")}
-              size={small ? 12 : 16}
-              className="shrink-0 text-room-danger"
-            />
-          ) : (
-            !small && <Mic aria-hidden size={16} className="shrink-0" />
-          ))}
-        <span className="truncate">{name}</span>
-        {/* Only a weak or lost line is marked: a good one needs nothing on screen. */}
-        {!self && !isShare && (quality === ConnectionQuality.Poor || lost) && (
-          <QualityIcon quality={quality} small={small} />
-        )}
-      </figcaption>
+      {(!bare || (!isShare && (micMuted || turn || weak))) && (
+        <figcaption
+          className={`absolute inline-flex items-center gap-1.5 rounded-full font-semibold ${
+            turn ? "bg-room-teal text-room" : "bg-room/78 text-white"
+          } ${
+            small
+              ? "start-2 bottom-2 max-w-[calc(100%-1rem)] px-2 text-xs"
+              : "start-3 bottom-(--tile-bottom,.75rem) max-w-[calc(100%-1.5rem)] px-2.5 py-0.75 text-sm"
+          }`}
+        >
+          {!isShare &&
+            (micMuted ? (
+              <MicOff
+                role="img"
+                aria-label={t("stage.micOff")}
+                size={small ? 12 : 15}
+                className="shrink-0 text-room-danger"
+              />
+            ) : (
+              speaking && <TalkBars label={t("stage.speaking")} />
+            ))}
+          <span className="truncate">{name}</span>
+          {weak && <QualityIcon quality={quality} small={small} />}
+        </figcaption>
+      )}
 
       {lost && (
         <span className="absolute inset-0 grid place-items-center bg-room/70 p-2 text-center text-sm font-bold text-room-ink">
@@ -171,6 +190,17 @@ export function Tile({
 
       {actions && <TileMenu name={name} actions={actions} small={small} />}
     </figure>
+  );
+}
+
+/** Three small bars in the name tag of who is speaking. */
+function TalkBars({ label }: { label: string }) {
+  return (
+    <span role="img" aria-label={label} className="flex shrink-0 items-center gap-0.5">
+      {["h-1.5", "h-3", "h-2"].map((h) => (
+        <span key={h} className={`w-0.75 rounded-full bg-room-live ${h}`} />
+      ))}
+    </span>
   );
 }
 
@@ -201,8 +231,10 @@ function TileMenu({
         // Keeps a tap on the button from starting a drag of the floating self-view.
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => setAt(at ? null : e.currentTarget.getBoundingClientRect())}
-        className={`absolute end-1.5 top-1.5 z-10 grid place-items-center rounded-full bg-room/85 text-room-ink transition-opacity group-hover/tile:opacity-100 focus-visible:opacity-100 ${
-          small ? "size-8" : "size-9 [@media(pointer:coarse)]:size-11"
+        className={`absolute end-1.5 z-10 grid place-items-center rounded-full bg-room/85 text-room-ink transition-opacity group-hover/tile:opacity-100 focus-visible:opacity-100 ${
+          small
+            ? "top-1.5 size-8"
+            : "top-(--tile-top,.375rem) size-9 [@media(pointer:coarse)]:size-11"
         } ${at ? "" : "[@media(hover:hover)]:opacity-0"}`}
       >
         <EllipsisVertical aria-hidden size={18} />

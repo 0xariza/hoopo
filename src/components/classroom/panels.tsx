@@ -231,7 +231,7 @@ export function ChatPanel({
             type="submit"
             aria-label={t("chat.send")}
             disabled={!text.trim() || chat.isSending}
-            className="grid size-12 shrink-0 place-items-center rounded-full bg-room-cinnamon text-room disabled:opacity-50"
+            className="grid size-12 shrink-0 place-items-center rounded-full bg-room-teal text-room disabled:opacity-50"
           >
             <SendHorizontal aria-hidden size={20} className="rtl:-scale-x-100" />
           </button>
@@ -257,7 +257,7 @@ export function ChatPanel({
               <span
                 dir="auto"
                 className={`max-w-[85%] rounded-[14px] px-3 py-2 break-words text-room-ink ${
-                  mine ? "rounded-ee-sm bg-room-cinnamon-soft" : "rounded-es-sm bg-room-raised"
+                  mine ? "rounded-ee-sm bg-room-teal-soft" : "rounded-es-sm bg-room-raised"
                 }`}
               >
                 {m.message}

@@ -466,6 +466,12 @@ export function zoomAt(cam: Camera, p: Point, k: number): Camera {
   return { x: p[0] - ((p[0] - cam.x) * z) / cam.z, y: p[1] - ((p[1] - cam.y) * z) / cam.z, z };
 }
 
+/** How a picture drawn for `from` is moved (x, y) and scaled (k, from its top left) to show `to`. */
+export function camShift(from: Camera, to: Camera) {
+  const k = to.z / from.z;
+  return { x: to.x - from.x * k, y: to.y - from.y * k, k };
+}
+
 /** Where a point of the item's own space lands on the board, after the item's transform. */
 export function placed(i: BoardItem, p: Point): Point {
   const t = xf(i),

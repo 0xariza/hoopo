@@ -1,10 +1,9 @@
 "use client";
 
-import { Music, type LucideIcon } from "lucide-react";
+import { Headphones, type LucideIcon } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { IconTip } from "@/components/ui/icon-tip";
 import { loadFont } from "./fonts";
-import { ROW_KEY } from "./option-row";
 import { pictureUrl } from "./pictures";
 import {
   cssTransform,
@@ -202,7 +201,7 @@ function Clip({
       style={{ left: i.x, top: i.y, width: i.w, height: i.h, transform: cssTransform(i) }}
     >
       <p dir="auto" className="flex items-center gap-2 text-sm font-semibold">
-        <Music aria-hidden size={16} className="shrink-0 text-teal" />
+        <Headphones aria-hidden size={16} className="shrink-0 text-teal" />
         <span className="truncate">{i.name}</span>
       </p>
       {/* data-ui: pressing the player plays it, rather than picking the card up. */}
@@ -302,9 +301,7 @@ export function FileItem({
   onFile: (file: File | undefined) => void;
 }) {
   return (
-    <label
-      className={`flex cursor-pointer items-center gap-1.5 px-2 hover:bg-navy/10 focus-within:bg-navy/10 ${ROW_KEY}`}
-    >
+    <label className="flex min-h-touch cursor-pointer items-center gap-2 rounded-lg px-2 text-sm text-navy focus-within:bg-surface hover:bg-surface">
       <Icon aria-hidden size={18} />
       {label}
       <input

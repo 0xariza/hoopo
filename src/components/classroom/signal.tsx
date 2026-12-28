@@ -14,10 +14,13 @@ import { useEffect, useRef, useState } from "react";
 export function SignalButton({
   audioOnly,
   onAudioOnly,
+  up = false,
 }: {
   audioOnly: boolean;
   /** Turns audio-only mode on (true) or off. */
   onAudioOnly: (on: boolean) => void;
+  /** Opens upwards (at the bottom of the video view). */
+  up?: boolean;
 }) {
   const t = useTranslations("Classroom");
   const { localParticipant } = useLocalParticipant();
@@ -67,7 +70,9 @@ export function SignalButton({
         {(poor || lost) && <span>{lost ? t("header.short.lost") : t("header.short.poor")}</span>}
       </button>
       {open && (
-        <div className="absolute start-0 top-full z-40 mt-2 w-64 rounded-[14px] border border-hairline bg-white p-1.5 text-navy shadow-[0_12px_32px_rgba(27,37,64,.18)]">
+        <div
+          className={`absolute start-0 ${up ? "bottom-full mb-2" : "top-full mt-2"} z-40 w-64 rounded-[14px] border border-hairline bg-white p-1.5 text-navy shadow-[0_12px_32px_rgba(27,37,64,.18)]`}
+        >
           <p
             role="status"
             className="flex min-h-11 items-center gap-2.5 px-2.5 text-sm font-semibold"

@@ -22,6 +22,7 @@ import {
   withAttached,
   restack,
   zoomAt,
+  camShift,
 } from "../board/geometry";
 import { applyChange, changeOf, isEmpty, revertChange } from "../board/history";
 import { paperStyle, shownInk } from "../board/paper";
@@ -154,6 +155,15 @@ describe("board geometry", () => {
     const cam = zoomAt({ x: 10, y: 20, z: 1 }, [100, 100], 2);
     near((100 - cam.x) / cam.z, 90);
     expect(zoomAt(cam, [0, 0], 100).z).toBe(4);
+  });
+
+  it("moves a drawn picture to where the new camera would draw it", () => {
+    const from = { x: 10, y: -20, z: 0.5 },
+      to = { x: -35, y: 70, z: 2 };
+    const { x, y, k } = camShift(from, to);
+    // The world point (30, 40), drawn by `from` and then moved.
+    near(x + (from.x + 30 * from.z) * k, to.x + 30 * to.z);
+    near(y + (from.y + 40 * from.z) * k, to.y + 40 * to.z);
   });
 });
 

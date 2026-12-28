@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRef, useState, type ReactNode } from "react";
-import { GLASS_BAR } from "@/components/board/board";
+import { GLASS_BAR, UNDO_ROOM } from "@/components/board/board";
 import { columnFaceHeight } from "@/lib/video-grid";
 import { useBoxSize } from "./hooks";
 
@@ -31,6 +31,7 @@ export function FloatingFaces({
   w: W = 90,
   h: H = 120,
   column = false,
+  undo = false,
 }: {
   faces: Face[];
   max?: number;
@@ -38,6 +39,8 @@ export function FloatingFaces({
   h?: number;
   /** Faces in one corner stack one under another instead of side by side, with no `max`. */
   column?: boolean;
+  /** The board's undo is at the top left: faces in that corner go under it. */
+  undo?: boolean;
 }) {
   const t = useTranslations("Classroom.stage");
   const [more, setMore] = useState(false);
@@ -59,7 +62,8 @@ export function FloatingFaces({
         ).length;
         // The top and bottom corners of one side share its height.
         const onSide = faces.filter((o) => at(o)[1] === corner[1]).length;
-        const h = column ? columnFaceHeight(boxSize.height, onSide, H, GAP) : H;
+        const room = undo && corner[1] === "l" ? UNDO_ROOM : 0;
+        const h = column ? columnFaceHeight(boxSize.height - room, onSide, H, GAP) : H;
         // A column of faces follows each picture's shape, so an upright phone is not cropped to a
         // wide frame; side by side they all share one size.
         const w = column ? Math.round(h * Math.min(1.6, Math.max(0.75, f.aspect ?? 4 / 3))) : W;
@@ -99,7 +103,8 @@ export function FloatingFaces({
             style={{
               width: w,
               height: h,
-              [corner[0] === "t" ? "top" : "bottom"]: column ? along : GAP,
+              [corner[0] === "t" ? "top" : "bottom"]:
+                (column ? along : GAP) + (corner[0] === "t" ? room : 0),
               [corner[1] === "l" ? "left" : "right"]: column ? GAP : along,
               transform: drag ? `translate(${drag.dx}px, ${drag.dy}px)` : undefined,
               zIndex: drag ? 1 : undefined,

@@ -2306,9 +2306,13 @@
     "header": {
       "live": "Live",
       "people": "{count, plural, one {# person} other {# people}} here",
-      "layout": "Layout",
+      "layout": "View",
       "grid": "Grid view",
+      "gridNote": "Everyone the same size",
       "speaker": "Speaker view",
+      "speakerNote": "The speaker big, the others beside",
+      "solo": "One person",
+      "soloNote": "Only the speaker, you in the corner",
       "elapsed": "Class time",
       "quality": {
         "excellent": "Great connection",
@@ -2851,7 +2855,7 @@
       "ellipse": "Ellipse",
       "sticky": "Sticky note",
       "text": "Text (T)",
-      "add": "Add a book page, picture or listening clip",
+      "add": "Add a picture or PDF pages",
       "image": "Photo or image…",
       "pdf": "Pages from a PDF…",
       "laser": "Laser pointer (K)",
@@ -2863,7 +2867,8 @@
       "star": "Star",
       "bubble": "Speech bubble",
       "cover": "Tape",
-      "audio": "Listening clip…",
+      "addAudio": "Add a listening clip",
+      "clip": "Listening clip",
       "timer": "Class timer"
     },
     "ink": "{color} ink",
@@ -3011,7 +3016,7 @@
       "medium": "Medium pen",
       "thick": "Thick pen"
     },
-    "export": "Download the board",
+    "export": "Export the board",
     "frameEarlier": "Move earlier in the plan",
     "frameLater": "Move later in the plan",
     "deleteFrame": "Delete frame",
