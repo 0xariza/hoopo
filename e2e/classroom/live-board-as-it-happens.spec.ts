@@ -67,10 +67,13 @@ test("Sara sees what Mona does while she does it", async ({ browser, baseURL, se
   await expect(mona.locator("[data-note]:focus")).toBeVisible();
   await mona.keyboard.press("Escape");
 
-  // 4. She adds a picture: she sees it on its way, then both have it.
-  await mona.route("**/api/board-files", async (route) => {
+  // 4. She adds a picture: it is on her board at once, on its way; its first piece gets lost and
+  // goes again by itself, then both have it.
+  let pieces = 0;
+  await mona.route("**/api/board-files?**", async (route) => {
     await new Promise((done) => setTimeout(done, 1000));
-    await route.continue();
+    if (++pieces === 1) await route.abort();
+    else await route.continue();
   });
   await mona.getByRole("button", { name: b.tools.add }).click();
   await mona.locator('input[type="file"][accept*="image"]').setInputFiles({
@@ -82,6 +85,7 @@ test("Sara sees what Mona does while she does it", async ({ browser, baseURL, se
     ),
   });
   await expect(mona.getByRole("progressbar", { name: b.upload.label })).toBeVisible();
+  await expect(mona.getByRole("img", { name: b.picture })).toBeVisible();
   await expect(sara.getByRole("img", { name: b.picture })).toBeVisible({ timeout: 20_000 });
   await expect(mona.getByRole("progressbar", { name: b.upload.label })).toHaveCount(0);
 });

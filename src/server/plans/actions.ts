@@ -5,7 +5,7 @@ import { z } from "zod";
 import { boardDoc } from "@/lib/board/scene";
 import { planLabel } from "@/lib/plans";
 import { requireTeacher } from "../auth/current";
-import { checkUploads, storeFiles, uploadedFiles, type FileError } from "../files/storage";
+import type { FileError } from "../files/storage";
 import {
   copyPlan,
   createFolder,
@@ -16,7 +16,6 @@ import {
   movePlan,
   planPagesForSession,
   savePlan,
-  teacherPlan,
   updateFolder,
   updatePlan,
 } from "./plans";
@@ -127,25 +126,6 @@ export async function savePlanAction(id: string, doc: unknown): Promise<Result> 
   if (!target.success) return fail("notFound");
   if (!parsed.success) return fail("invalid");
   return (await savePlan(teacherId, target.data, parsed.data)) ? { ok: true } : fail("notFound");
-}
-
-/** One page image (a photo, or a PDF page the browser rendered) or listening clip for a plan. */
-export async function uploadPlanImageAction(
-  id: string,
-  form: FormData,
-): Promise<Result<{ fileId: string }>> {
-  const teacher = await requireTeacher();
-  const target = uuid.safeParse(id);
-  if (!target.success || !(await teacherPlan(teacher.teacherId, target.data)))
-    return fail("notFound");
-  const uploads = uploadedFiles(form, "file").slice(0, 1);
-  if (!uploads.length) return fail("invalid");
-  if (!/^(image|audio)\//.test(uploads[0].type)) return fail("file_type");
-  const error = checkUploads(uploads);
-  if (error) return fail(error);
-  // A plan's image is read by the teacher who uploaded it; copied into a session, by its learners.
-  const [fileId] = await storeFiles(teacher.id, uploads);
-  return { ok: true, fileId };
 }
 
 /** A plan's pages for a session's board (to start it with, or to add in class). */

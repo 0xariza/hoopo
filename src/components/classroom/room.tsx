@@ -38,11 +38,9 @@ import {
   Minimize2,
   MonitorPlay,
   MonitorUp,
-  Pin,
   PanelRight,
   PictureInPicture2,
   Presentation,
-  PinOff,
   SmilePlus,
   SwitchCamera,
   Unplug,
@@ -74,7 +72,7 @@ import { BarButton, BarMedia, BarMenu, Dock, LeaveButton, type BarMenuItem } fro
 import { SignalButton } from "./signal";
 import { useClassBoard, type BarSlots } from "./live-board";
 import { ShareView } from "./share-view";
-import { Tile, isGuest, isTeacher, nameOf, type TileAction } from "./tile";
+import { Tile, isTeacher, nameOf } from "./tile";
 import type { ClassroomInfo } from "./types";
 
 /** Why someone vanished that means their network, not a choice (unknown counts too). */
@@ -143,7 +141,6 @@ export function Room({
   const [ending, startEnding] = useTransition();
   const [endFailed, setEndFailed] = useState(false);
   const [audioOnly, setAudioOnly] = useState(startAudioOnly);
-  const [pinned, setPinned] = useState<string | null>(null);
   // The video view's layout, yours alone. Until you pick one it follows how many are here.
   const [picked, setPicked] = useState<View | null>(null);
   // The room's top bar, which the board's own bar joins.
@@ -347,26 +344,22 @@ export function Room({
                           }
                         : null;
 
-  // Pinned beats a shared screen, which beats the board, which beats the speaker. Pins are yours
-  // alone: nobody else's view changes.
+  // A shared screen beats the board, which beats the speaker.
   const keyOf = (tr: TrackReferenceOrPlaceholder) => `${tr.participant.identity}-${tr.source}`;
-  const pinnedTrack = pinned ? tracks.find((tr) => keyOf(tr) === pinned) : undefined;
   const speaker = others.find((tr) => tr.participant.identity === speakerId);
   const view = picked ?? (others.length > 1 ? "grid" : "solo");
   // A shared screen takes the board's place; the teacher may go back to the board meanwhile.
   const shareShown = share && !(board.open && hiddenShare === keyOf(share)) ? share : undefined;
   // An open board is what everyone sees, the teacher too: nobody is left on it alone.
-  const boardShown = board.open && !pinnedTrack && !shareShown && !presenting;
-  // A pinned person, a screen or the "presenting" card takes the big spot whatever the layout.
-  const freeView = !boardShown && !pinnedTrack && !shareShown && !presenting;
+  const boardShown = board.open && !shareShown && !presenting;
+  // A screen or the "presenting" card takes the big spot whatever the layout.
+  const freeView = !boardShown && !shareShown && !presenting;
   const gridView = freeView && view === "grid";
   const soloView = freeView && view === "solo";
   // A phone gives a shared screen its whole width, with the faces under it.
-  const phoneShare = narrow && !boardShown && !pinnedTrack && (!!shareShown || presenting);
+  const phoneShare = narrow && !boardShown && (!!shareShown || presenting);
   const main =
-    boardShown || gridView
-      ? undefined
-      : (pinnedTrack ?? shareShown ?? (presenting ? undefined : speaker));
+    boardShown || gridView ? undefined : (shareShown ?? (presenting ? undefined : speaker));
 
   // ---- faces: a fixed number of places, the talker comes in where the quietest was ----
   const [faceBox, faceSize] = useBoxSize<HTMLUListElement>();
@@ -411,31 +404,11 @@ export function Room({
     8,
   );
 
-  const pinAction = (tr: TrackReferenceOrPlaceholder): TileAction =>
-    pinned === keyOf(tr)
-      ? { label: t("tile.unpin"), icon: PinOff, onClick: () => setPinned(null) }
-      : { label: t("tile.pin"), icon: Pin, onClick: () => setPinned(keyOf(tr)) };
   const tile = (
     tr: TrackReferenceOrPlaceholder,
     size: "large" | "small" | "pip" = "large",
     fill = false,
-    bare = false,
-  ) => (
-    <Tile
-      trackRef={tr}
-      size={size}
-      fill={fill}
-      bare={bare}
-      self={tr.participant.isLocal}
-      // A screen comes back by unpinning whoever replaced it, so it needs no menu; a phone's small
-      // faces are too small for one.
-      actions={
-        tr.source === Track.Source.ScreenShare || (narrow && size !== "large")
-          ? undefined
-          : [pinAction(tr)]
-      }
-    />
-  );
+  ) => <Tile trackRef={tr} size={size} fill={fill} self={tr.participant.isLocal} />;
   const plus = (className = "", style?: CSSProperties) =>
     hidden > 0 && (
       <li className={`min-h-0 min-w-0 ${className}`} style={style}>
@@ -494,9 +467,7 @@ export function Room({
 
   // ---- controls ----
   const setAudio = (on: boolean) => (on ? goAudioOnly() : goVideo());
-  const sig = (
-    <SignalButton audioOnly={audioOnly} onAudioOnly={setAudio} up={!boardShown && !narrow} />
-  );
+  const sig = <SignalButton audioOnly={audioOnly} onAudioOnly={setAudio} />;
   // The teacher who went back to the board gets the shared screen back from here.
   const shareChip = share && !shareShown && (
     <BarButton
@@ -550,7 +521,6 @@ export function Room({
   const onBoard = boardShown;
   const toBoard = () => {
     if (!board.open) board.toggle();
-    setPinned(null);
     if (share) setHiddenShare(keyOf(share));
   };
   // One button, its icon where it takes you: the board from the video, the video from the board
@@ -678,19 +648,10 @@ export function Room({
       {elapsedText(now, info.startsAt, locale)}
     </span>
   );
-  // Alone with one person, their name stands where the class's name was.
-  const other = soloView ? main?.participant : undefined;
-  const callTitle = !other
-    ? info.title
-    : isTeacher(other)
-      ? `${nameOf(other)} · ${t("teacher")}`
-      : isGuest(other)
-        ? `${nameOf(other)} · ${t("guest")}`
-        : nameOf(other);
   const callInfo = (
     <div className="flex min-w-0 items-center gap-1.5">
       {sig}
-      <p className="min-w-0 truncate text-[15px] font-bold">{callTitle}</p>
+      <p className="min-w-0 truncate text-[15px] font-bold">{info.title}</p>
       {time}
     </div>
   );
@@ -717,7 +678,7 @@ export function Room({
   );
   const callSide = (
     <>
-      {/* While a screen or a pinned person has the big spot a layout would change nothing. */}
+      {/* While a screen has the big spot a layout would change nothing. */}
       {freeView && (
         <BarMenu
           icon={LayoutGrid}
@@ -809,10 +770,12 @@ export function Room({
 
   // ---- pieces every layout shares ----
   const noticeEl = notice && <Notice {...notice} />;
+  // An upright phone's single person fills the screen, under the header and the buttons.
+  const under = soloView && narrow && !landscapePhone;
   const droppedEl = dropped.length > 0 && (
     <ul
       aria-live="polite"
-      className={`absolute start-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-1.5 ${soloView ? "top-20" : "top-3"}`}
+      className={`absolute start-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-1.5 ${under ? "top-20" : "top-3"}`}
     >
       {dropped.map((d) => (
         <li
@@ -829,11 +792,16 @@ export function Room({
     <>
       <ReactionStream
         shown={reactions.shown}
-        className={`start-3 ${soloView ? "bottom-32" : "bottom-3"}`}
+        // With one person: over their name, at the left in both languages, as you are at the right.
+        className={
+          soloView
+            ? `ltr:start-7 rtl:end-7 ${under ? "bottom-40" : "bottom-14"}`
+            : "start-3 bottom-3"
+        }
       />
       {reacting && (
         <div
-          className={`absolute inset-x-0 z-20 flex justify-center ${soloView ? "bottom-28" : "bottom-3"}`}
+          className={`absolute inset-x-0 z-20 flex justify-center ${under ? "bottom-28" : "bottom-3"}`}
         >
           <ReactionTray onReact={reactions.react} />
         </div>
@@ -901,13 +869,15 @@ export function Room({
     )
   ) : soloView ? (
     <>
-      {/* Edge to edge; its tags stay clear of what floats over it. */}
+      {/* Edge to edge on a phone; its tags stay clear of what floats over it. */}
       <div
-        className={`absolute inset-0 [&>figure]:rounded-none [&>figure]:border-0 ${
-          main ? "" : "p-4 pt-20 pb-28"
-        } ${landscapePhone ? "" : "[--tile-top:5rem] max-md:[--tile-bottom:7.5rem]"}`}
+        className={`[--tile-name:50%] ${
+          narrow || landscapePhone
+            ? `absolute inset-0 [&>figure]:rounded-none [&>figure]:border-0 ${main ? "" : "p-4 pt-20 pb-28"}`
+            : "size-full"
+        } ${under ? "[--tile-top:5rem] [--tile-bottom:7.5rem]" : ""}`}
       >
-        {main ? tile(main, "large", narrow, !landscapePhone) : spot()}
+        {main ? tile(main, "large", narrow) : spot()}
       </div>
       {self && (
         <div
@@ -916,15 +886,13 @@ export function Room({
               ? "inset-0"
               : narrow
                 ? "inset-x-2 top-18 bottom-26"
-                : "inset-x-4 top-20 bottom-24 @min-[1340px]:bottom-4"
+                : "inset-x-4 inset-y-0"
           }`}
         >
           <FloatingFaces
             w={narrow ? 108 : tablet || landscapePhone ? 160 : 288}
             h={narrow ? 144 : tablet || landscapePhone ? 90 : 162}
-            faces={[
-              { id: "self", corner: locale === "fa" ? "bl" : "br", node: tile(self, "pip", true) },
-            ]}
+            faces={[{ id: "self", corner: "br", node: tile(self, "pip", true) }]}
           />
         </div>
       )}
@@ -935,7 +903,7 @@ export function Room({
         <ul
           ref={faceBox}
           aria-label={t("stage.faces")}
-          className="flex shrink-0 flex-col items-center justify-center gap-2"
+          className="flex shrink-0 flex-col items-center gap-2"
           style={{ width: columnWidth }}
         >
           {faces.map((tr) => (
@@ -1295,12 +1263,14 @@ export function Room({
         ref={setBarHost}
         aria-label={t("controls.bar")}
         className="relative z-30 shrink-0 overflow-x-clip"
-      />
-      {noticeEl && !soloView && <div className="shrink-0 px-3 pt-2">{noticeEl}</div>}
+      >
+        {!boardShown && <div className="px-4 py-1">{callInfo}</div>}
+      </header>
+      {noticeEl && (
+        <div className={`shrink-0 px-3 ${boardShown ? "pt-2" : "pb-2"}`}>{noticeEl}</div>
+      )}
       <main id="main" className="flex min-h-0 flex-1">
-        <div
-          className={`relative min-h-0 min-w-0 flex-1 ${soloView ? "@container" : boardShown ? "" : "p-4 pb-0"}`}
-        >
+        <div className={`relative min-h-0 min-w-0 flex-1 ${boardShown ? "" : "px-4"}`}>
           {boardShown
             ? spot({
                 to: barHost,
@@ -1313,23 +1283,6 @@ export function Room({
                 trail,
               })
             : videoStage}
-          {soloView && (
-            <>
-              <div className="absolute start-4 top-4 z-10 max-w-[calc(100%-2rem)] rounded-full bg-room/80 pe-4">
-                {callInfo}
-              </div>
-              {noticeEl && <div className="absolute inset-x-3 top-18 z-20">{noticeEl}</div>}
-              <footer
-                aria-label={t("controls.bar")}
-                className="absolute inset-x-0 bottom-4 z-20 mx-auto w-fit rounded-full bg-room-card/90 p-2 text-white shadow-[0_12px_32px_rgba(0,0,0,.35)]"
-              >
-                <Dock>
-                  {callSide}
-                  {callButtons}
-                </Dock>
-              </footer>
-            </>
-          )}
           {/* With the board up the faces float over it, so it keeps the whole width. */}
           {faceColumn && (
             <FloatingFaces
@@ -1339,10 +1292,7 @@ export function Room({
               faces={faces.map((tr) => ({
                 id: keyOf(tr),
                 corner: "tr" as const,
-                aspect: tr.publication?.dimensions
-                  ? tr.publication.dimensions.width / tr.publication.dimensions.height
-                  : undefined,
-                node: tile(tr, "pip", true),
+                node: tile(tr, "pip"),
               }))}
             />
           )}
@@ -1354,19 +1304,17 @@ export function Room({
             panelEl
           ) : (
             // Beside the call the panel is a card of its own.
-            <div
-              className={`flex shrink-0 [&>section]:overflow-hidden [&>section]:rounded-[20px] [&>section]:border-0 [&>section]:bg-room-card [&_form]:border-0 [&_header]:border-0 ${soloView ? "p-4" : "pe-4 pt-4"}`}
-            >
+            <div className="flex shrink-0 pe-4 [&>section]:overflow-hidden [&>section]:rounded-[20px] [&>section]:border-0 [&>section]:bg-room-card [&_form]:border-0 [&_header]:border-0">
               {panelEl}
             </div>
           ))}
       </main>
-      {!boardShown && !soloView && (
+      {!boardShown && (
         <footer
           aria-label={t("controls.bar")}
           className="relative z-30 grid h-23 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 px-4 text-white max-lg:h-18 max-lg:gap-2"
         >
-          {callInfo}
+          <span />
           <Dock>{callButtons}</Dock>
           {/* The last button stands at the screen's edge: its hover tip grows inwards. */}
           <Dock className="justify-end [&>:last-child_[data-tip]]:inset-x-auto [&>:last-child_[data-tip]]:end-0">

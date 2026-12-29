@@ -8,7 +8,7 @@ const MAX_SIDE = 2560;
 /** A book page's width: its small print stays sharp when the teacher zooms in on it. */
 export const PDF_PAGE_WIDTH = 2000;
 /** A picture this small goes as it is. */
-const SMALL_BYTES = 400_000;
+const SMALL_BYTES = 100_000;
 const QUALITY = 0.9;
 
 const blobOf = (canvas: HTMLCanvasElement, type: string) =>
@@ -40,8 +40,8 @@ export async function readyPicture(file: File, bitmap: ImageBitmap): Promise<Blo
   return small.size < file.size ? small : file;
 }
 
-// What this browser sent itself, by file id: shown from here, not fetched back from the server.
-const sent = new Map<string, string>();
-export const keepSent = (fileId: string, file: Blob) =>
-  void sent.set(fileId, URL.createObjectURL(file));
-export const pictureUrl = (fileId: string) => sent.get(fileId) ?? `/api/files/${fileId}`;
+// What this browser has itself, by file id (a preview, then what it sent): shown from here, not
+// fetched back from the server.
+const own = new Map<string, string>();
+export const keepOwn = (fileId: string, url: string) => void own.set(fileId, url);
+export const pictureUrl = (fileId: string) => own.get(fileId) ?? `/api/files/${fileId}`;

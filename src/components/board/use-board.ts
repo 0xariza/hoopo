@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { compareDraft, stamp, versionOf, type Draft } from "@/lib/board/draft";
 import type { BoardDoc } from "@/lib/board/scene";
+import { sendInParts } from "@/lib/board/send";
 import { saveBoardAction } from "@/server/boards/actions";
+import type { PartResult } from "@/server/boards/upload";
 import { dropDraft, readDraft, writeDraft } from "./device-copy";
 import type { SendFile } from "./uploads";
 
@@ -219,31 +221,35 @@ export function useBoardSave({
   return { status, save, retry, found, choose, restored, closeRestored };
 }
 
-/**
- * Uploads one file for the session's board (or the plan's). An XMLHttpRequest, since fetch can't
- * say how much was sent.
- */
-export function boardUploader(id: string, target: "session" | "plan" = "session"): SendFile {
-  return (file, name, onProgress, signal) => {
-    const form = new FormData();
-    form.append("id", id);
-    form.append("target", target);
-    form.append("file", new File([file], name, { type: file.type }));
-    return new Promise((resolve, reject) => {
-      const request = new XMLHttpRequest();
-      const lost = () => reject(new Error("upload"));
-      request.open("POST", "/api/board-files");
-      request.responseType = "json";
-      request.upload.onprogress = (e) => onProgress(e.loaded / Math.max(1, e.total));
-      request.onload = () => {
-        const result = request.response as { ok: boolean; fileId?: string } | null;
-        // The route's own "no" is final; anything else (a restart, a proxy's error) may pass.
-        if (!result) lost();
-        else resolve(result.ok ? (result.fileId ?? null) : null);
-      };
-      request.onerror = request.onabort = lost;
-      signal.addEventListener("abort", () => request.abort());
-      request.send(form);
-    });
+/** A piece of a file that takes longer than this is lost: the line went silent. */
+const PART_TIMEOUT_MS = 15_000;
+
+/** Uploads files for the session's board (or the plan's), piece by piece. */
+export function boardUploader(targetId: string, target: "session" | "plan" = "session"): SendFile {
+  return (fileId, file, name, onProgress, signal) => {
+    const about = { target, targetId, fileId, name, type: file.type, size: String(file.size) };
+    const send = async (from: number, to: number) => {
+      const stop = new AbortController();
+      const abort = () => stop.abort();
+      const timer = setTimeout(abort, PART_TIMEOUT_MS);
+      signal.addEventListener("abort", abort);
+      try {
+        const query = new URLSearchParams({ ...about, from: String(from) });
+        const response = await fetch(`/api/board-files?${query}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: file.slice(from, to),
+          signal: stop.signal,
+        });
+        // The route's own "no" is final; anything else (a restart, a proxy's error) is no JSON,
+        // throws here and may pass.
+        const result = (await response.json()) as PartResult;
+        return result.ok ? result.received : null;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+      }
+    };
+    return sendInParts(file.size, send, onProgress, signal);
   };
 }

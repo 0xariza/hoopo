@@ -121,7 +121,7 @@ given number of minutes from now. Tests run in English on phones.
    keeps the pen down - expect: Sara sees the line already; when Mona lifts the pen it stays
 2. Mona drags the line down without letting go - expect: it moves on Sara's board
 3. Mona types in a new text box - expect: Sara reads the words before Mona leaves the box
-4. Mona adds a picture - expect: she sees its progress in its place, then both see the picture
+4. Mona adds a picture, and its first piece gets lost - expect: she sees the picture at once with its progress; it goes on by itself, then both see it
 
 ### 4. The live room (needs LiveKit)
 
@@ -159,8 +159,17 @@ given number of minutes from now. Tests run in English on phones.
 5. Five people join; Sara's window takes each size (laptop, small laptop, tablet, phone, phone
    sideways) - expect: five faces in a grid, no scrolling, Leave on screen, no face under another
 6. At each size Sara picks "Speaker view", "One person" and "Grid view" (the View button; in More on a
-   phone) - expect: the speaker with four faces in one column beside; one person with Sara in the
-   corner; five equal faces. Mona's own layout does not change
+   phone) - expect: the speaker with four faces in one column beside, from the top; one person with
+   Sara in the corner; five equal faces; Leave in the same place in all three. Mona's own layout does not change
+
+#### 4.3. faces over the board have one size
+
+**File:** `e2e/classroom/live-room-faces-over-board.spec.ts`
+
+**Steps:**
+
+1. Mona joins with a wide camera, Sara with an upright phone; Mona opens the board - expect: both
+   faces have the same 4:3 frame, one under the other; Mona's picture fills hers, Sara's shows whole
 
 ### 5. Preparing the board (on phones, no LiveKit)
 
@@ -210,3 +219,14 @@ given number of minutes from now. Tests run in English on phones.
    left
 2. She draws a line with the pen's options open, presses undo, then redo - expect: the line goes, then
    comes back
+
+#### 5.5. board-pen-tablet-keys
+
+**File:** `e2e/classroom/board-pen-tablet-keys.spec.ts`
+
+**Steps:**
+
+1. Mona presses M, E and P, alone and with Ctrl+Alt - expect: each picks its tool
+2. The colour picker has the focus and she presses M - expect: the highlighter
+3. She writes with the pen's tip, then goes over it with the pen's eraser - expect: the line is gone,
+   and the pen is still picked

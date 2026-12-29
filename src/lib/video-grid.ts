@@ -35,6 +35,10 @@ export function videoFit(tile: Size, video: Size | null): "cover" | "contain" {
   return mismatch <= Math.log(1.25) ? "cover" : "contain";
 }
 
+/** A small 4:3 face: a wide camera loses its sides, an upright phone shows whole with bars. */
+export const faceFit = (video: Size | null): "cover" | "contain" =>
+  video && video.height > video.width ? "contain" : "cover";
+
 /** A shared screen zooms between its normal size and four times that. */
 export const clampZoom = (zoom: number) => Math.min(4, Math.max(1, zoom));
 

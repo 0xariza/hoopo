@@ -5,15 +5,19 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cssTransform } from "@/lib/board/geometry";
 import type { AudioItem, BoardItem, ImageItem } from "@/lib/board/scene";
-import { keepSent } from "./pictures";
+import { keepOwn } from "./pictures";
 
-/** Sends one file; the file's id, or null when the server refuses it. A lost connection throws. */
+/**
+ * Sends one file under this id; false when the server refuses it. Throws when the connection stays
+ * lost: the same id again goes on from what the server already has.
+ */
 export type SendFile = (
+  fileId: string,
   file: Blob,
   name: string,
   onProgress: (share: number) => void,
   signal: AbortSignal,
-) => Promise<string | null>;
+) => Promise<boolean>;
 
 /** A file for the board: its place there, and how to get its bytes (a PDF page is drawn first). */
 export type NewFile = {
@@ -27,13 +31,14 @@ export type Upload = {
   item: ImageItem | AudioItem;
   pageId: string;
   preview?: string;
-  /** The share sent (0 to 1), null while the file is made ready. */
+  /** The items the page had when it was picked: what is drawn since stays over it. */
+  known: ReadonlySet<string>;
+  /** The share the server has (0 to 1), null while the file is made ready. */
   share: number | null;
   failed: boolean;
 };
 type Job = NewFile & {
   pageId: string;
-  /** The items the page had when it was picked: what is drawn since stays over it. */
   known: ReadonlySet<string>;
   stop: AbortController;
   file?: Blob;
@@ -43,9 +48,6 @@ type Job = NewFile & {
 
 /** This many at a time: a PDF's pages fill the line, and the first ones still come early. */
 const AT_ONCE = 3;
-/** Tries after a lost connection, before the teacher is asked, and the wait before each. */
-const RETRIES = 3;
-const RETRY_MS = 1500;
 
 /**
  * The files on their way to the board. They keep going while the teacher writes or turns pages;
@@ -80,26 +82,14 @@ export function useUploads(
       const { signal } = job.stop;
       try {
         const file = (job.file ??= await job.make());
-        let shown = 0;
-        const progress = (share: number) => {
-          // In steps of 5%: the board is drawn again for each.
-          const step = Math.floor(share * 20) / 20;
-          if (step !== shown) patch(id, { share: (shown = step) });
-        };
-        for (let tried = 0; !signal.aborted; tried++) {
-          patch(id, { share: (shown = 0) });
-          try {
-            const fileId = await latest.current.send!(file, job.name, progress, signal);
-            if (signal.aborted) return;
-            if (!fileId) return patch(id, { failed: true });
-            if (job.item.kind === "image") keepSent(fileId, file);
-            latest.current.onDone(job.pageId, { ...job.item, fileId }, job.known);
-            return finish(id);
-          } catch (e) {
-            if (tried >= RETRIES) throw e;
-            await new Promise((done) => setTimeout(done, RETRY_MS * (tried + 1)));
-          }
-        }
+        patch(id, { share: 0 });
+        const progress = (share: number) => patch(id, { share });
+        const there = await latest.current.send!(job.item.fileId, file, job.name, progress, signal);
+        if (signal.aborted) return;
+        if (!there) return patch(id, { failed: true });
+        if (job.item.kind === "image") keepOwn(job.item.fileId, URL.createObjectURL(file));
+        latest.current.onDone(job.pageId, job.item, job.known);
+        finish(id);
       } catch {
         if (!signal.aborted) patch(id, { failed: true });
       }
@@ -123,13 +113,19 @@ export function useUploads(
   const actions = useMemo(
     () => ({
       /** `release` is called when all of them are over (the open PDF can go). */
-      add(pageId: string, items: BoardItem[], files: NewFile[], release?: () => void) {
+      add(pageId: string, items: BoardItem[], picked: NewFile[], release?: () => void) {
         const known = new Set(items.map((i) => i.id));
+        // Each file has its id from the start: sent again, it goes on instead of starting over.
+        const files = picked.map((f) => ({
+          ...f,
+          item: { ...f.item, fileId: crypto.randomUUID() },
+        }));
         let left = files.length;
         for (const f of files) {
           const over = () => {
             if (!--left) release?.();
           };
+          if (f.item.kind === "image" && f.preview) keepOwn(f.item.fileId, f.preview);
           jobs.current.set(f.item.id, { ...f, pageId, known, stop: new AbortController(), over });
           queue.current.push(f.item.id);
         }
@@ -139,6 +135,7 @@ export function useUploads(
             item,
             pageId,
             preview,
+            known,
             share: null,
             failed: false,
           })),
@@ -171,7 +168,10 @@ export function useUploads(
   return { list, ...actions };
 }
 
-/** A file on its way, in its place on the board: what it is, how far it is, or that it failed. */
+/**
+ * How far a file on its way is, or that it failed, in its place on the board. A picture with a
+ * preview is drawn by the board itself, like the others; anything else is an empty card.
+ */
 export function UploadCard({
   upload: { item, preview, share, failed },
   zoom,
@@ -188,7 +188,7 @@ export function UploadCard({
     "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-surface";
   return (
     <div
-      className="absolute grid place-items-center overflow-visible rounded-md bg-white shadow-[0_6px_24px_rgba(27,37,64,.18)]"
+      className={`absolute grid justify-items-center overflow-visible rounded-md ${preview ? "items-end" : "items-center bg-white shadow-[0_6px_24px_rgba(27,37,64,.18)]"}`}
       style={{
         left: item.x,
         top: item.y,
@@ -197,21 +197,14 @@ export function UploadCard({
         transform: cssTransform(item),
       }}
     >
-      {preview && (
-        // eslint-disable-next-line @next/next/no-img-element -- drawn in the browser
-        <img
-          src={preview}
-          alt=""
-          draggable={false}
-          className="absolute inset-0 size-full rounded-md opacity-45"
-        />
-      )}
-      {/* The same size on screen at any zoom. */}
+      {/* The same size on screen at any zoom, and at a picture's foot: the rest is free to write on. */}
       <div
         data-ui
         dir="auto"
-        className="relative flex w-52 cursor-default items-center gap-1 rounded-[14px] border border-hairline bg-white py-1.5 ps-3 pe-1.5 text-navy shadow-[0_6px_18px_rgba(27,37,64,.16)]"
-        style={{ transform: `scale(${1 / (zoom * (item.sc ?? 1))})` }}
+        className={`relative flex w-52 cursor-default items-center gap-1 rounded-[14px] border border-hairline bg-white py-1.5 ps-3 pe-1.5 text-navy shadow-[0_6px_18px_rgba(27,37,64,.16)] ${preview ? "origin-bottom" : ""}`}
+        style={{
+          transform: `scale(${1 / (zoom * (item.sc ?? 1))})${preview ? " translateY(-12px)" : ""}`,
+        }}
       >
         <div className="min-w-0 flex-1">
           <p role="status" className={`text-xs font-semibold ${failed ? "text-red-700" : ""}`}>
@@ -231,7 +224,7 @@ export function UploadCard({
               className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface"
             >
               <div
-                className={`h-full rounded-full bg-teal transition-[width] duration-300 ${share === null || share === 1 ? "animate-pulse" : ""}`}
+                className={`h-full rounded-full bg-teal transition-[width] duration-700 ${!share ? "animate-pulse" : ""}`}
                 style={{ width: `${Math.max(4, (share ?? 0) * 100)}%` }}
               />
             </div>

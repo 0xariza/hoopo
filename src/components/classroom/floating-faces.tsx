@@ -12,8 +12,6 @@ type Face = {
   id: string;
   corner: Corner;
   node: ReactNode;
-  /** The picture's width over its height; with `column` the face takes this shape (within limits). */
-  aspect?: number;
 };
 
 const GAP = 8;
@@ -64,9 +62,9 @@ export function FloatingFaces({
         const onSide = faces.filter((o) => at(o)[1] === corner[1]).length;
         const room = undo && corner[1] === "l" ? UNDO_ROOM : 0;
         const h = column ? columnFaceHeight(boxSize.height - room, onSide, H, GAP) : H;
-        // A column of faces follows each picture's shape, so an upright phone is not cropped to a
-        // wide frame; side by side they all share one size.
-        const w = column ? Math.round(h * Math.min(1.6, Math.max(0.75, f.aspect ?? 4 / 3))) : W;
+        // One size for everyone whatever their camera, so the column's edges line up; 4:3 covers
+        // less of the board than 16:9.
+        const w = column ? Math.round((h * 4) / 3) : W;
         const along = GAP + slot * ((column ? h : W) + GAP);
         const drag = moving?.id === f.id ? moving : null;
         return (
@@ -99,7 +97,7 @@ export function FloatingFaces({
               setMoving(null);
             }}
             onPointerCancel={() => setMoving(null)}
-            className={`pointer-events-auto absolute touch-none shadow-lg ${drag ? "" : "transition-all duration-200"}`}
+            className={`pointer-events-auto absolute touch-none rounded-[16px] shadow-lg ${drag ? "" : "transition-all duration-200"}`}
             style={{
               width: w,
               height: h,

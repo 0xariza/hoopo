@@ -607,17 +607,22 @@ export function Board({
     const shown = pending.length ? [...base, ...pending] : base;
     return withGestures(gone.length ? shown.filter((i) => !gone.includes(i.id)) : shown, doing);
   }, [working, scene.items, mine, gone, edits, doing]);
-  // The items in runs of one kind of layer (ink, pictures, notes), drawn in the list's order.
+  // The items in runs of one kind of layer (ink, pictures, notes), drawn in the list's order. A
+  // picture on its way is among them already, so the teacher can write on it at once.
+  const waiting = uploads?.list.length ? uploads.list : null;
   const runs = useMemo(() => {
     const layer = (i: BoardItem) => (i.kind === "shape" ? "stroke" : i.kind);
     const out: BoardItem[][] = [];
-    for (const i of items) {
+    const pictures = (waiting ?? []).filter(
+      (u) => u.preview && u.item.kind === "image" && !items.some((i) => i.id === u.item.id),
+    );
+    for (const i of pictures.reduce((all, u) => putUnder(all, u.item, u.known), items)) {
       const last = out.at(-1);
       if (last && layer(last[0]) === layer(i)) last.push(i);
       else out.push([i]);
     }
     return out;
-  }, [items]);
+  }, [items, waiting]);
   const frames = workingFrames ?? framesWith(scene.frames, doing);
   const paper = scene.paper ?? DEFAULT_PAPER;
   const dark = isDark(paper);
@@ -1006,10 +1011,15 @@ export function Board({
     if (access === "none") return;
     const key = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      const inText = target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+      // The colour picker keeps the focus after a pick, but nothing is typed in it.
+      const inText =
+        target.isContentEditable ||
+        (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && !target.matches("[type=color]"));
       // With Ctrl+Alt a shortcut works even while typing (a text box, the chat), so a pen
-      // tablet's keys always do their job. AltGr looks the same on Windows, but types letters.
-      const pad = e.ctrlKey && e.altKey && !e.metaKey && !e.getModifierState("AltGraph");
+      // tablet's keys always do their job. AltGr looks the same on Windows, but types letters
+      // (a Mac has no AltGr: there Firefox calls every Option press that).
+      const altGr = e.getModifierState("AltGraph") && !/Mac/.test(navigator.platform);
+      const pad = e.ctrlKey && e.altKey && !e.metaKey && !altGr;
       if (inText && !pad) return;
       const mod = (e.ctrlKey || e.metaKey) && !pad;
       // The key's place, not its letter: the shortcuts work on a Persian keyboard too.
@@ -1208,6 +1218,17 @@ export function Board({
     }
     const p = local(e),
       w = toWorld(p, cam);
+    const startErase = () => {
+      drag.current = { mode: "erase", before: items, now: items, way: [w] };
+      if (e.pointerType !== "mouse") setRub(w);
+      erase(drag.current, w);
+    };
+    // The pen's eraser (its other end, or a side button set to it) rubs out with any tool picked.
+    if (pen && e.buttons & 32 && access !== "none") {
+      setSel([]);
+      setLoop(null);
+      return startErase();
+    }
     // A lesson frame: its title moves it (with what sits on it), its corner resizes it.
     const frameEl = (e.target as Element).closest("[data-frame]");
     if (frameEl && access === "all") {
@@ -1304,12 +1325,7 @@ export function Board({
       pointLaser(w);
       return;
     }
-    if (tool === "eraser") {
-      drag.current = { mode: "erase", before: items, now: items, way: [w] };
-      if (e.pointerType !== "mouse") setRub(w);
-      erase(drag.current, w);
-      return;
-    }
+    if (tool === "eraser") return startErase();
     if (tool === "lasso" && shownLoop && inPolygon(w, shownLoop)) {
       // Anywhere inside the loop picks the things up, as in note apps.
       drag.current = {
@@ -1587,8 +1603,8 @@ export function Board({
   // ---- pictures ----
   /** Pictures side by side, where there is room: each shows its progress there until it is up. */
   const addPictures = (pictures: PdfPick[], release?: () => void) => {
-    const waiting = uploads?.list.map((u) => bbox(u.item)) ?? [];
-    if (!uploads || items.length + waiting.length + pictures.length > MAX_ITEMS) {
+    const coming = uploads?.list.map((u) => bbox(u.item)) ?? [];
+    if (!uploads || items.length + coming.length + pictures.length > MAX_ITEMS) {
       release?.();
       return say(t("errors.full"));
     }
@@ -1597,7 +1613,7 @@ export function Board({
     const heights = pictures.map((p) => (width * p.h) / Math.max(1, p.w));
     const total = pictures.length * width + (pictures.length - 1) * gap;
     const centreY = toWorld([size.width / 2, size.height / 2])[1];
-    const taken = [...scene.frames, ...waiting];
+    const taken = [...scene.frames, ...coming];
     const spot = freeSpot(items, taken, total, Math.max(...heights), centreY);
     uploads.add(
       pictures.map(({ name, preview, make }, k) => ({
@@ -1996,7 +2012,10 @@ export function Board({
           {runs.map((run, k) => {
             const head = run[0];
             if (head.kind === "image")
-              return <Pictures key={head.id} items={run} alt={t("picture")} />;
+              // Pages that arrive change places: the key doesn't, or all would load again.
+              return (
+                <Pictures key={run.map((i) => i.id).sort()[0]} items={run} alt={t("picture")} />
+              );
             if (head.kind === "audio")
               return <Clips key={head.id} items={run} cue={cue} onCue={onCue} />;
             if (head.kind !== "note")

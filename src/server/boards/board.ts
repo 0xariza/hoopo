@@ -66,7 +66,10 @@ export async function saveBoard(teacherId: string, sessionId: string, doc: Board
 /** Uploaded page images become readable by the session's teacher and learners. */
 export async function linkBoardFiles(sessionId: string, fileIds: string[]) {
   if (fileIds.length)
-    await db.insert(boardFiles).values(fileIds.map((fileId) => ({ sessionId, fileId })));
+    await db
+      .insert(boardFiles)
+      .values(fileIds.map((fileId) => ({ sessionId, fileId })))
+      .onConflictDoNothing();
 }
 
 /**

@@ -276,16 +276,24 @@ test("five people fill the stage at every screen size", async ({
 
   // Each person picks their own layout; the teacher's stays as it was.
   const figures = sara.locator("main figure");
+  const leaveAt = async () => {
+    const box = await sara.getByRole("button", { name: t.controls.leave }).boundingBox();
+    return box && { x: Math.round(box.x), y: Math.round(box.y) };
+  };
   for (const size of SIZES) {
     await sara.setViewportSize(size);
+    await sara.waitForTimeout(600); // the controls of the last size go, this one's come
     // The speaker big, everyone else in one column at the start.
     await pickView(sara, t.header.speaker);
     await expect(figures).toHaveCount(5);
     const column = sara.getByRole("list", { name: t.stage.faces });
     await expect(column.getByRole("figure")).toHaveCount(4);
+    const leave = await leaveAt();
     const boxes = await column
       .getByRole("figure")
       .evaluateAll((all) => all.map((f) => f.getBoundingClientRect().toJSON() as DOMRect));
+    const top = (await column.boundingBox())!.y;
+    expect(boxes[0].top, `${size.name}: faces start at the top`).toBeCloseTo(top, 0);
     for (const [i, b] of boxes.entries()) {
       expect(b.bottom, `${size.name}: face ${i} on screen`).toBeLessThanOrEqual(size.height);
       if (i)
@@ -294,8 +302,11 @@ test("five people fill the stage at every screen size", async ({
     // One person, and Sara in the corner.
     await pickView(sara, t.header.solo);
     await expect(figures).toHaveCount(2);
+    // The buttons stay where they are whatever the layout.
+    expect(await leaveAt(), `${size.name}: Leave in One person`).toEqual(leave);
     await pickView(sara, t.header.grid);
     await expect(figures).toHaveCount(5);
+    expect(await leaveAt(), `${size.name}: Leave in Grid`).toEqual(leave);
   }
   await expect(pages[0].locator("main figure")).toHaveCount(5);
 });

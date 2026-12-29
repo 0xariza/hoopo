@@ -3,6 +3,7 @@ import {
   clampPan,
   clampZoom,
   columnFaceHeight,
+  faceFit,
   gridTileSize,
   pictureSize,
   videoFit,
@@ -45,6 +46,15 @@ describe("columnFaceHeight", () => {
 
   it("is the full height before the box is measured", () => {
     expect(columnFaceHeight(0, 6, 130, 8)).toBe(130);
+  });
+});
+
+describe("faceFit", () => {
+  it("fills the face, but shows an upright phone whole", () => {
+    expect(faceFit({ width: 1280, height: 720 })).toBe("cover");
+    expect(faceFit({ width: 640, height: 480 })).toBe("cover");
+    expect(faceFit({ width: 720, height: 1280 })).toBe("contain");
+    expect(faceFit(null)).toBe("cover");
   });
 });
 

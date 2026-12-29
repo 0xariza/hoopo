@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { mkdir, open, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { files } from "@/db/schema";
 import { MAX_FILE_BYTES, MAX_FILES } from "./limits";
@@ -36,7 +36,10 @@ export const uploadedFiles = (form: FormData, key: string): File[] =>
  * `shortcut`: the type is the browser's declared one, not sniffed from the bytes. Files are only
  * ever served with `nosniff`, and documents as downloads, so a mislabelled file can't run.
  */
-export function checkUploads(uploads: File[], alreadyKept = 0): FileError | null {
+export function checkUploads(
+  uploads: Pick<File, "type" | "size">[],
+  alreadyKept = 0,
+): FileError | null {
   if (uploads.length + alreadyKept > MAX_FILES) return "file_count";
   if (uploads.some((f) => !ALLOWED.has(baseType(f.type)))) return "file_type";
   if (uploads.some((f) => f.size > MAX_FILE_BYTES)) return "file_size";
@@ -62,6 +65,76 @@ export async function storeFiles(ownerUserId: string, uploads: File[]): Promise<
   );
   await db.insert(files).values(rows);
   return rows.map((r) => r.id);
+}
+
+/** A file that comes in pieces. The browser picks the id, so a piece sent twice is harmless. */
+export type PartialFile = { id: string; name: string; type: string; size: number };
+
+/** Pieces of a file that never came whole are thrown away after this long. */
+const PARTS_KEPT_MS = 24 * 60 * 60 * 1000;
+const partsDir = () => join(uploadDir(), "parts");
+// With the owner in the name, nobody can write into another person's file.
+const partOf = (ownerUserId: string, id: string) => join(partsDir(), `${ownerUserId}-${id}`);
+const sizeOf = (path: string) =>
+  stat(path).then(
+    (s) => s.size,
+    () => 0,
+  );
+
+async function dropOldParts() {
+  for (const name of await readdir(partsDir())) {
+    const path = join(partsDir(), name);
+    const at = await stat(path).then(
+      (s) => s.mtimeMs,
+      () => Infinity,
+    );
+    if (at < Date.now() - PARTS_KEPT_MS) await unlink(path).catch(() => {});
+  }
+}
+
+/**
+ * Adds the piece that starts at byte `from`, and keeps the file (row and bytes) once it is whole.
+ * Returns how many bytes are here: the browser goes on from there, also when an answer was lost or
+ * a piece came twice. Pieces go to their own place in the file, so a late copy changes nothing.
+ */
+export async function receivePart(
+  ownerUserId: string,
+  file: PartialFile,
+  from: number,
+  bytes: Uint8Array,
+): Promise<number> {
+  const [whole] = await db
+    .select({ id: files.id })
+    .from(files)
+    .where(and(eq(files.id, file.id), eq(files.ownerUserId, ownerUserId)));
+  if (whole) return file.size;
+
+  const path = partOf(ownerUserId, file.id);
+  let here = await sizeOf(path);
+  if (from === here) {
+    if (!here) {
+      await mkdir(partsDir(), { recursive: true });
+      await dropOldParts();
+    }
+    const part = await open(path, constants.O_WRONLY | constants.O_CREAT);
+    try {
+      here += (await part.write(bytes, 0, bytes.length, from)).bytesWritten;
+    } finally {
+      await part.close();
+    }
+  }
+  if (here < file.size) return here;
+  await db.transaction(async (tx) => {
+    await tx.insert(files).values({
+      id: file.id,
+      ownerUserId,
+      originalName: file.name.slice(0, 200) || "file",
+      mime: baseType(file.type),
+      sizeBytes: file.size,
+    });
+    await rename(path, pathOf(file.id));
+  });
+  return file.size;
 }
 
 export async function deleteFiles(ids: string[]): Promise<void> {

@@ -29,9 +29,10 @@ for (const locale of ["en", "fa"] as const)
 
     // 2. With the pen's options open they still take a line back and put it back.
     await page.getByRole("button", { name: b.tools.pen, exact: true }).first().click();
-    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.6);
+    // Under the options, which take two rows on a phone.
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.75);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.7, { steps: 5 });
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.85, { steps: 5 });
     await page.mouse.up();
     await expect(lines).toHaveCount(1);
     await undo.click();

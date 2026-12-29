@@ -2532,14 +2532,6 @@
       "back": "Back to the class",
       "presenting": "You, presenting"
     },
-    "tile": {
-      "options": "Options for {name}",
-      "pin": "Pin to screen",
-      "unpin": "Unpin",
-      "inGrid": "Show next to everyone",
-      "float": "Show as floating",
-      "minimise": "Minimise"
-    },
     "reactions": {
       "label": "Reactions",
       "like": "Thumbs up",
